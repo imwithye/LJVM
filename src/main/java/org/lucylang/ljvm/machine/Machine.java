@@ -20,6 +20,8 @@ public class Machine {
     protected Scope<String, Register> currentScope;
     protected Scope<String, Module> imports;
     protected Stack<Value> memoryStack;
+    // Registers of the running routine, indexed by RefOperand slot.
+    protected Register[] frame;
 
     public Machine() {
         this.reset();
@@ -28,6 +30,7 @@ public class Machine {
     public Machine reset() {
         this.pc = 0;
         this.currentScope = null;
+        this.frame = null;
         this.imports = new Scope<String, Module>();
         this.memoryStack = new Stack<Value>();
         return this;
@@ -38,16 +41,36 @@ public class Machine {
         return this;
     }
 
+    public boolean hasFrame() {
+        return this.frame != null;
+    }
+
+    /**
+     * Returns the register in the given slot of the current frame, creating
+     * it on first use.
+     */
+    public Register getRegister(int slot) {
+        Register r = this.frame[slot];
+        if (r == null) {
+            r = new Register(new NoneValue());
+            this.frame[slot] = r;
+        }
+        return r;
+    }
+
     public Register getRegister(String ref) {
         assert ref != null;
-        try {
-            Register r = this.currentScope.safeGet(ref);
-            return r;
-        } catch (UndefinedException udf) {
-            Register r = new Register(new NoneValue());
-            this.currentScope.set(ref, r);
-            return r;
+        if (this.currentScope == null) {
+            this.currentScope = new Scope<String, Register>();
         }
+        // Registers are created on first use. Look up without throwing:
+        // building an exception per new register made every call expensive.
+        Register r = this.currentScope.get(ref);
+        if (r == null) {
+            r = new Register(new NoneValue());
+            this.currentScope.set(ref, r);
+        }
+        return r;
     }
 
     public Value getValue(String ref) {
@@ -79,7 +102,8 @@ public class Machine {
         this.pc = pos;
         while (this.pc < instructions.length) {
             Instruction i = instructions[this.pc];
-            if (!i.execute(this, module)) {
+            // Operands were checked by Routine.validate() before the call.
+            if (!i.executeValid(this, module)) {
                 this.pc++;
             } else {
                 hasReturn = true;
@@ -95,13 +119,24 @@ public class Machine {
     public Machine call(Module module, String routineName) throws InvalidInstruction, TypeUnmatchedException, ValueUnavailableException, UndefinedException, OverdefinedException {
         assert module != null;
         assert routineName != null;
-        Routine routine = module.getRoutine(routineName);
+        return this.call(module, routineName, module.getRoutine(routineName));
+    }
+
+    public Machine call(Module module, String routineName, Routine routine) throws InvalidInstruction, TypeUnmatchedException, ValueUnavailableException, UndefinedException, OverdefinedException {
+        assert module != null;
+        assert routine != null;
+        routine.validate();
         Scope<String, Register> currentScope = this.currentScope;
+        Register[] frame = this.frame;
         int next = this.pc;
-        this.currentScope = new Scope<String, Register>(routineName);
+        // Registers live in the frame; a name scope is only created if
+        // something looks a register up by name.
+        this.currentScope = null;
+        this.frame = new Register[routine.getFrameSize()];
         this.execute(routine.getInstructions(), 0, module);
         this.pc = next;
         this.currentScope = currentScope;
+        this.frame = frame;
         return this;
     }
 

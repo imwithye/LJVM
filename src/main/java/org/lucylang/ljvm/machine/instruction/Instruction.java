@@ -75,6 +75,13 @@ public abstract class Instruction implements Serializable {
 
     public Value getValue(Machine vm, int pos) throws InvalidInstruction {
         Operand operand = this.getOperand(pos);
+        if (operand instanceof RefOperand) {
+            RefOperand ref = (RefOperand) operand;
+            if (ref.getSlot() >= 0 && vm.hasFrame()) {
+                return vm.getRegister(ref.getSlot()).getValue();
+            }
+            return vm.getValue(ref.getValue());
+        }
         if (operand.getValue() instanceof String) {
             return vm.getValue((String) operand.getValue());
         } else if (operand.getValue() instanceof Value) {
@@ -86,6 +93,13 @@ public abstract class Instruction implements Serializable {
 
     public Register getRegister(Machine vm, int pos) throws InvalidInstruction {
         Operand operand = this.getOperand(pos);
+        if (operand instanceof RefOperand) {
+            RefOperand ref = (RefOperand) operand;
+            if (ref.getSlot() >= 0 && vm.hasFrame()) {
+                return vm.getRegister(ref.getSlot());
+            }
+            return vm.getRegister(ref.getValue());
+        }
         if (operand.getValue() instanceof String) {
             return vm.getRegister((String) operand.getValue());
         } else {

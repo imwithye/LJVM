@@ -13,7 +13,7 @@ public class ArrayValue extends Value {
     private Value[] values;
 
     public ArrayValue(int size) {
-        this.arrayType = new ArrayType();
+        this.arrayType = ArrayType.INSTANCE;
         if (size < 0) size = 0;
         this.values = new Value[size];
         for(int i=0; i<size; i++) {

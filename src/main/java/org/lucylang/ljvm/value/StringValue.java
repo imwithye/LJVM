@@ -14,7 +14,7 @@ public class StringValue extends Value {
     }
 
     public StringValue(String value) {
-        this.type = new StringType();
+        this.type = StringType.INSTANCE;
         this.value = value;
     }
 
@@ -154,6 +154,8 @@ public class StringValue extends Value {
 
     @Override
     public Value copy() {
-        return new StringValue(this.value);
+        // Immutable: sharing the instance is safe and avoids an allocation
+        // on every register assignment and stack push.
+        return this;
     }
 }
