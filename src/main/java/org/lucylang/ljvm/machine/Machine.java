@@ -1,6 +1,5 @@
 package org.lucylang.ljvm.machine;
 
-import org.lucylang.ljvm.machine.instruction.Instruction;
 import org.lucylang.ljvm.machine.instruction.InvalidInstruction;
 import org.lucylang.ljvm.machine.module.Module;
 import org.lucylang.ljvm.machine.module.NotExecutableException;
@@ -9,7 +8,9 @@ import org.lucylang.ljvm.scope.OverdefinedException;
 import org.lucylang.ljvm.scope.Scope;
 import org.lucylang.ljvm.scope.UndefinedException;
 import org.lucylang.ljvm.type.TypeUnmatchedException;
+import org.lucylang.ljvm.value.BooleanValue;
 import org.lucylang.ljvm.value.NoneValue;
+import org.lucylang.ljvm.value.NumberValue;
 import org.lucylang.ljvm.value.Value;
 import org.lucylang.ljvm.value.ValueUnavailableException;
 
@@ -43,13 +44,13 @@ public class Machine {
     protected int depth;
 
     // The running call.
-    private Instruction[] code;
+    private CompiledRoutine code;
     private String routineName;
 
     // Saved state of each caller: entry d holds the state from before the
     // call at depth d + 1 started. Parallel arrays, so a call allocates
     // nothing.
-    private Instruction[][] savedCode;
+    private CompiledRoutine[] savedCode;
     private String[] savedName;
     private int[] savedPc;
     private int[] savedBase;
@@ -70,7 +71,7 @@ public class Machine {
         this.depth = 0;
         this.code = null;
         this.routineName = null;
-        this.savedCode = new Instruction[64][];
+        this.savedCode = new CompiledRoutine[64];
         this.savedName = new String[64];
         this.savedPc = new int[64];
         this.savedBase = new int[64];
@@ -180,7 +181,7 @@ public class Machine {
         if (this.top > this.registers.length) {
             this.registers = Arrays.copyOf(this.registers, Math.max(this.top, this.registers.length * 2));
         }
-        this.code = routine.getInstructions();
+        this.code = routine.getCompiled();
         this.routineName = name;
         this.currentScope = null;
         this.pc = -1;
@@ -205,27 +206,212 @@ public class Machine {
     }
 
     /**
-     * Runs instructions until the call depth drops back to stopDepth.
+     * Reads an operand of compiled code: a register slot (>= 0) of the frame
+     * at base, or a constant (~index).
+     */
+    private static Value read(Value[] registers, int base, Value[] constants, int operand) {
+        if (operand >= 0) {
+            Value value = registers[base + operand];
+            return value == null ? NoneValue.NONE : value;
+        }
+        return constants[~operand];
+    }
+
+    /**
+     * A branch condition; non-booleans throw as Value.booleanValue() does.
+     */
+    private static boolean isTrue(Value value) throws ValueUnavailableException {
+        if (value instanceof BooleanValue) {
+            return ((BooleanValue) value).isTrue();
+        }
+        return value.booleanValue();
+    }
+
+    /**
+     * The interpreter loop: runs compiled code until the call depth drops back
+     * to stopDepth.
+     *
+     * The running call's code, constants, registers, base and program counter
+     * are kept in locals. They are written back to the fields before anything
+     * that uses or changes them (calls, returns, generic instructions) and
+     * reloaded after.
+     *
+     * Arithmetic, comparisons and branches have fast paths for numbers and
+     * booleans that compute directly; other operand types go through the
+     * Value methods, which also raise the type errors.
      */
     private void run(Module module, int stopDepth) throws InvalidInstruction, TypeUnmatchedException, ValueUnavailableException, UndefinedException, OverdefinedException {
+        CompiledRoutine routine = this.code;
+        int[] code = routine.code;
+        Value[] k = routine.constants;
+        Value[] r = this.registers;
+        int base = this.base;
+        int pc = this.pc;
         while (true) {
-            Instruction[] code = this.code;
-            boolean returned;
-            if (this.pc < code.length) {
-                // Operands were checked by Routine.validate() on entry.
-                returned = code[this.pc].executeValid(this, module);
-            } else {
+            if (pc >= routine.length) {
                 // Falling off the end returns None.
                 this.pushValue(NoneValue.NONE);
-                returned = true;
-            }
-            if (returned) {
                 this.leave();
                 if (this.depth == stopDepth) {
                     return;
                 }
+                routine = this.code;
+                code = routine.code;
+                k = routine.constants;
+                r = this.registers;
+                base = this.base;
+                pc = this.pc + 1;
+                continue;
             }
-            this.pc++;
+            int i = pc * CompiledRoutine.STRIDE;
+            switch (code[i]) {
+                case Op.MOV:
+                    r[base + code[i + 1]] = read(r, base, k, code[i + 2]).copy();
+                    break;
+                case Op.ADD: {
+                    Value a = read(r, base, k, code[i + 2]);
+                    Value b = read(r, base, k, code[i + 3]);
+                    r[base + code[i + 1]] = a instanceof NumberValue && b instanceof NumberValue
+                            ? new NumberValue(((NumberValue) a).doubleValue() + ((NumberValue) b).doubleValue())
+                            : a.add(b).copy();
+                    break;
+                }
+                case Op.SUB: {
+                    Value a = read(r, base, k, code[i + 2]);
+                    Value b = read(r, base, k, code[i + 3]);
+                    r[base + code[i + 1]] = a instanceof NumberValue && b instanceof NumberValue
+                            ? new NumberValue(((NumberValue) a).doubleValue() - ((NumberValue) b).doubleValue())
+                            : a.sub(b).copy();
+                    break;
+                }
+                case Op.MUL: {
+                    Value a = read(r, base, k, code[i + 2]);
+                    Value b = read(r, base, k, code[i + 3]);
+                    r[base + code[i + 1]] = a instanceof NumberValue && b instanceof NumberValue
+                            ? new NumberValue(((NumberValue) a).doubleValue() * ((NumberValue) b).doubleValue())
+                            : a.mul(b).copy();
+                    break;
+                }
+                case Op.DIV: {
+                    Value a = read(r, base, k, code[i + 2]);
+                    Value b = read(r, base, k, code[i + 3]);
+                    r[base + code[i + 1]] = a instanceof NumberValue && b instanceof NumberValue
+                            ? new NumberValue(((NumberValue) a).doubleValue() / ((NumberValue) b).doubleValue())
+                            : a.div(b).copy();
+                    break;
+                }
+                case Op.AND:
+                    r[base + code[i + 1]] = read(r, base, k, code[i + 2]).and(read(r, base, k, code[i + 3])).copy();
+                    break;
+                case Op.OR:
+                    r[base + code[i + 1]] = read(r, base, k, code[i + 2]).or(read(r, base, k, code[i + 3])).copy();
+                    break;
+                case Op.NOT:
+                    r[base + code[i + 1]] = read(r, base, k, code[i + 2]).not().copy();
+                    break;
+                case Op.EQU: {
+                    Value a = read(r, base, k, code[i + 2]);
+                    Value b = read(r, base, k, code[i + 3]);
+                    r[base + code[i + 1]] = a instanceof NumberValue && b instanceof NumberValue
+                            ? BooleanValue.valueOf(NumberValue.equal(((NumberValue) a).doubleValue(), ((NumberValue) b).doubleValue()))
+                            : a.equ(b).copy();
+                    break;
+                }
+                case Op.LES: {
+                    Value a = read(r, base, k, code[i + 2]);
+                    Value b = read(r, base, k, code[i + 3]);
+                    r[base + code[i + 1]] = a instanceof NumberValue && b instanceof NumberValue
+                            ? BooleanValue.valueOf(NumberValue.less(((NumberValue) a).doubleValue(), ((NumberValue) b).doubleValue()))
+                            : a.les(b).copy();
+                    break;
+                }
+                case Op.GRE: {
+                    Value a = read(r, base, k, code[i + 2]);
+                    Value b = read(r, base, k, code[i + 3]);
+                    r[base + code[i + 1]] = a instanceof NumberValue && b instanceof NumberValue
+                            ? BooleanValue.valueOf(NumberValue.greater(((NumberValue) a).doubleValue(), ((NumberValue) b).doubleValue()))
+                            : a.gre(b).copy();
+                    break;
+                }
+                case Op.LEQ: {
+                    Value a = read(r, base, k, code[i + 2]);
+                    Value b = read(r, base, k, code[i + 3]);
+                    r[base + code[i + 1]] = a instanceof NumberValue && b instanceof NumberValue
+                            ? BooleanValue.valueOf(NumberValue.lessOrEqual(((NumberValue) a).doubleValue(), ((NumberValue) b).doubleValue()))
+                            : a.leq(b).copy();
+                    break;
+                }
+                case Op.GEQ: {
+                    Value a = read(r, base, k, code[i + 2]);
+                    Value b = read(r, base, k, code[i + 3]);
+                    r[base + code[i + 1]] = a instanceof NumberValue && b instanceof NumberValue
+                            ? BooleanValue.valueOf(NumberValue.greaterOrEqual(((NumberValue) a).doubleValue(), ((NumberValue) b).doubleValue()))
+                            : a.geq(b).copy();
+                    break;
+                }
+                case Op.VALUEAT:
+                    r[base + code[i + 1]] = read(r, base, k, code[i + 2]).valueAt(read(r, base, k, code[i + 3])).copy();
+                    break;
+                case Op.SET:
+                    // Modifies the array held in the register in place.
+                    read(r, base, k, code[i + 1]).set(read(r, base, k, code[i + 2]), read(r, base, k, code[i + 3]));
+                    break;
+                case Op.PUSH:
+                    this.memoryStack.push(read(r, base, k, code[i + 1]).copy());
+                    break;
+                case Op.POP:
+                    r[base + code[i + 1]] = this.memoryStack.peek().copy();
+                    this.memoryStack.pop();
+                    break;
+                case Op.PEEK:
+                    r[base + code[i + 1]] = this.memoryStack.peek().copy();
+                    break;
+                case Op.GOTO:
+                    pc = code[i + 1];
+                    break;
+                case Op.BEQ:
+                    if (isTrue(read(r, base, k, code[i + 1]))) {
+                        pc = code[i + 2];
+                    }
+                    break;
+                case Op.BNE:
+                    if (!isTrue(read(r, base, k, code[i + 1]))) {
+                        pc = code[i + 2];
+                    }
+                    break;
+                case Op.RET:
+                    this.leave();
+                    if (this.depth == stopDepth) {
+                        return;
+                    }
+                    routine = this.code;
+                    code = routine.code;
+                    k = routine.constants;
+                    r = this.registers;
+                    base = this.base;
+                    pc = this.pc;
+                    break;
+                default: {
+                    // Op.GENERIC: run the instruction object. It may jump,
+                    // enter a call (CALL) or return, so sync state around it.
+                    this.pc = pc;
+                    boolean returned = routine.instructions[pc].executeValid(this, module);
+                    if (returned) {
+                        this.leave();
+                        if (this.depth == stopDepth) {
+                            return;
+                        }
+                    }
+                    routine = this.code;
+                    code = routine.code;
+                    k = routine.constants;
+                    r = this.registers;
+                    base = this.base;
+                    pc = this.pc;
+                    break;
+                }
+            }
+            pc++;
         }
     }
 

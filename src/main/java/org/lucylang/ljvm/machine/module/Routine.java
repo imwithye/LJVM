@@ -1,5 +1,6 @@
 package org.lucylang.ljvm.machine.module;
 
+import org.lucylang.ljvm.machine.CompiledRoutine;
 import org.lucylang.ljvm.machine.instruction.CallInstruction;
 import org.lucylang.ljvm.machine.instruction.Instruction;
 import org.lucylang.ljvm.machine.instruction.InvalidInstruction;
@@ -22,6 +23,8 @@ public class Routine implements Serializable {
     private transient Instruction[] compiled;
     // Number of distinct registers, i.e. the frame size of one call.
     private transient int frameSize;
+    // The form the machine executes, built on validation.
+    private transient CompiledRoutine compiledRoutine;
 
     public Routine(ArrayList<Instruction> instructions) {
         if (instructions == null) {
@@ -60,6 +63,7 @@ public class Routine implements Serializable {
             }
             this.compiled = this.instructions.toArray(new Instruction[0]);
             this.frameSize = this.assignSlots();
+            this.compiledRoutine = CompiledRoutine.compile(this.compiled);
             this.validated = true;
         }
         return this;
@@ -114,6 +118,13 @@ public class Routine implements Serializable {
      */
     public int getFrameSize() {
         return this.frameSize;
+    }
+
+    /**
+     * @return the compiled form the machine runs; valid after validate()
+     */
+    public CompiledRoutine getCompiled() {
+        return this.compiledRoutine;
     }
 
     public Instruction[] getInstructions() {
