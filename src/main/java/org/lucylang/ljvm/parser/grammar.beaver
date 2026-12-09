@@ -1,6 +1,7 @@
 %package "org.lucylang.ljvm.parser";
 
 %import "org.lucylang.ljvm.node.*";
+%import "org.lucylang.ljvm.node.Module";
 %import "java.io.IOException";
 %import "org.apache.logging.log4j.LogManager";
 %import "org.apache.logging.log4j.Logger";

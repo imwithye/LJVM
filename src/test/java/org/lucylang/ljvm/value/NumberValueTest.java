@@ -34,13 +34,13 @@ public class NumberValueTest extends ValueTest {
 
     public void testFloatValue() {
         NumberValue value = new NumberValue(0);
-        assertEquals(new Double(0), value.floatValue());
+        assertEquals(Double.valueOf(0), value.floatValue());
         value = new NumberValue(10);
-        assertEquals(new Double(10), value.floatValue());
+        assertEquals(Double.valueOf(10), value.floatValue());
         value = new NumberValue(-10);
-        assertEquals(new Double(-10), value.floatValue());
+        assertEquals(Double.valueOf(-10), value.floatValue());
         value = new NumberValue(3.1415926);
-        assertEquals(new Double(3.1415926), value.floatValue());
+        assertEquals(Double.valueOf(3.1415926), value.floatValue());
     }
 
     public void testStringValue() {

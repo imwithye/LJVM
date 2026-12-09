@@ -39,8 +39,8 @@ public class NumberValue extends Value {
 
     @Override
     public String stringValue() {
-        if (this.value.equals(new Double(this.value.intValue()))) {
-            return new Integer(this.value.intValue()).toString();
+        if (this.value.equals(Double.valueOf(this.value.intValue()))) {
+            return Integer.toString(this.value.intValue());
         } else {
             return this.value.toString();
         }

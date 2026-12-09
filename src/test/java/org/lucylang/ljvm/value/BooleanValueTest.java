@@ -29,24 +29,24 @@ public class BooleanValueTest extends ValueTest {
 
     public void testIntValue() {
         BooleanValue value = new BooleanValue();
-        assertEquals(new Integer(0), value.intValue());
+        assertEquals(Integer.valueOf(0), value.intValue());
 
         value = new BooleanValue(false);
-        assertEquals(new Integer(0), value.intValue());
+        assertEquals(Integer.valueOf(0), value.intValue());
 
         value = new BooleanValue(true);
-        assertEquals(new Integer(1), value.intValue());
+        assertEquals(Integer.valueOf(1), value.intValue());
     }
 
     public void testFloatValue() {
         BooleanValue value = new BooleanValue();
-        assertEquals(new Double(0), value.floatValue());
+        assertEquals(Double.valueOf(0), value.floatValue());
 
         value = new BooleanValue(false);
-        assertEquals(new Double(0), value.floatValue());
+        assertEquals(Double.valueOf(0), value.floatValue());
 
         value = new BooleanValue(true);
-        assertEquals(new Double(1), value.floatValue());
+        assertEquals(Double.valueOf(1), value.floatValue());
     }
 
     public void testStringValue() {
@@ -62,13 +62,13 @@ public class BooleanValueTest extends ValueTest {
 
     public void testBooleanValue() {
         BooleanValue value = new BooleanValue();
-        assertEquals(new Boolean(false), value.booleanValue());
+        assertEquals(Boolean.valueOf(false), value.booleanValue());
 
         value = new BooleanValue(false);
-        assertEquals(new Boolean(false), value.booleanValue());
+        assertEquals(Boolean.valueOf(false), value.booleanValue());
 
         value = new BooleanValue(true);
-        assertEquals(new Boolean(true), value.booleanValue());
+        assertEquals(Boolean.valueOf(true), value.booleanValue());
     }
 
     public void testAdd() {

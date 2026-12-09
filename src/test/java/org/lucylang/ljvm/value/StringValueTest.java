@@ -45,19 +45,19 @@ public class StringValueTest extends ValueTest {
         }
         try {
             StringValue value = new StringValue("0");
-            assertEquals(new Integer(0), value.intValue());
+            assertEquals(Integer.valueOf(0), value.intValue());
         } catch (ValueUnavailableException e) {
             fail();
         }
         try {
             StringValue value = new StringValue("10");
-            assertEquals(new Integer(10), value.intValue());
+            assertEquals(Integer.valueOf(10), value.intValue());
         } catch (ValueUnavailableException e) {
             fail();
         }
         try {
             StringValue value = new StringValue("-100");
-            assertEquals(new Integer(-100), value.intValue());
+            assertEquals(Integer.valueOf(-100), value.intValue());
         } catch (ValueUnavailableException e) {
             fail();
         }
@@ -80,25 +80,25 @@ public class StringValueTest extends ValueTest {
         }
         try {
             StringValue value = new StringValue("3.14");
-            assertEquals(new Double(3.14), value.floatValue());
+            assertEquals(Double.valueOf(3.14), value.floatValue());
         } catch (ValueUnavailableException e) {
             fail();
         }
         try {
             StringValue value = new StringValue("0");
-            assertEquals(new Double(0), value.floatValue());
+            assertEquals(Double.valueOf(0), value.floatValue());
         } catch (ValueUnavailableException e) {
             fail();
         }
         try {
             StringValue value = new StringValue("10");
-            assertEquals(new Double(10), value.floatValue());
+            assertEquals(Double.valueOf(10), value.floatValue());
         } catch (ValueUnavailableException e) {
             fail();
         }
         try {
             StringValue value = new StringValue("-100");
-            assertEquals(new Double(-100), value.floatValue());
+            assertEquals(Double.valueOf(-100), value.floatValue());
         } catch (ValueUnavailableException e) {
             fail();
         }

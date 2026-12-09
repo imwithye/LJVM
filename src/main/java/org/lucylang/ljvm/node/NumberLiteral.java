@@ -9,7 +9,7 @@ public class NumberLiteral extends Node implements IValue {
 
     public NumberLiteral(Integer value) {
         logger.trace("New NumberLiteral: <" + value + ">");
-        this.value = new Double(value);
+        this.value = Double.valueOf(value);
     }
 
     public NumberLiteral(Double value) {

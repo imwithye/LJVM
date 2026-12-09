@@ -3,14 +3,14 @@
 VERSION = 0.2.1
 
 build:
-	mvn package -DskipTests
+	./mvnw package -DskipTests
 
 test:
-	mvn package
+	./mvnw package
 
 clean:
 	rm -rf lucy-${VERSION}
-	mvn clean
+	./mvnw clean
 
 package:
 	@echo "Packaging Lucy Verison ${VERSION}"
