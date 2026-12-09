@@ -40,14 +40,14 @@ public class Machine {
 
     public Register getRegister(String ref) {
         assert ref != null;
-        try {
-            Register r = this.currentScope.safeGet(ref);
-            return r;
-        } catch (UndefinedException udf) {
-            Register r = new Register(new NoneValue());
+        // Registers are created on first use. Look up without throwing:
+        // building an exception per new register made every call expensive.
+        Register r = this.currentScope.get(ref);
+        if (r == null) {
+            r = new Register(new NoneValue());
             this.currentScope.set(ref, r);
-            return r;
         }
+        return r;
     }
 
     public Value getValue(String ref) {
