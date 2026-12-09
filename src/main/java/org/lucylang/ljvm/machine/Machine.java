@@ -13,13 +13,12 @@ import org.lucylang.ljvm.value.NoneValue;
 import org.lucylang.ljvm.value.Value;
 import org.lucylang.ljvm.value.ValueUnavailableException;
 
-import java.util.Stack;
 
 public class Machine {
     protected int pc;
     protected Scope<String, Register> currentScope;
     protected Scope<String, Module> imports;
-    protected Stack<Value> memoryStack;
+    protected ValueStack memoryStack;
     // Registers of the running routine, indexed by RefOperand slot.
     protected Register[] frame;
 
@@ -32,7 +31,7 @@ public class Machine {
         this.currentScope = null;
         this.frame = null;
         this.imports = new Scope<String, Module>();
-        this.memoryStack = new Stack<Value>();
+        this.memoryStack = new ValueStack();
         return this;
     }
 
