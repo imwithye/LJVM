@@ -14,7 +14,7 @@ public class StringValue extends Value {
     }
 
     public StringValue(String value) {
-        this.type = new StringType();
+        this.type = StringType.INSTANCE;
         this.value = value;
     }
 

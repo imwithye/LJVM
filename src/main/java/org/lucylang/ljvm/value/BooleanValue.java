@@ -14,7 +14,7 @@ public class BooleanValue extends Value {
     }
 
     public BooleanValue(Boolean value) {
-        this.type = new BooleanType();
+        this.type = BooleanType.INSTANCE;
         this.value = value;
     }
 

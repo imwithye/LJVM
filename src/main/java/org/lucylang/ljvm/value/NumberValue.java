@@ -13,12 +13,12 @@ public class NumberValue extends Value {
     }
 
     public NumberValue(Integer value) {
-        this.type = new NumberType();
+        this.type = NumberType.INSTANCE;
         this.value = value.doubleValue();
     }
 
     public NumberValue(Double value) {
-        this.type = new NumberType();
+        this.type = NumberType.INSTANCE;
         this.value = value;
     }
 

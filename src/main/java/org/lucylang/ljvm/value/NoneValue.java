@@ -9,7 +9,7 @@ public class NoneValue extends Value {
     private NoneType noneType;
 
     public NoneValue() {
-        this.noneType = new NoneType();
+        this.noneType = NoneType.INSTANCE;
     }
 
     @Override
