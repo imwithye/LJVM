@@ -30,10 +30,10 @@ REBUILD=1
 #         so its time is well above timer and process-start noise
 BENCHMARKS=(
     "empty:1:1"
-    "fib:27:1000"
-    "loop:1000000:100"
-    "taylor:5000:500"
-    "sort:2000:100"
+    "fib:30:200"
+    "loop:5000000:20"
+    "taylor:20000:100"
+    "sort:6000:20"
 )
 
 while getopts "r:o:snh" opt; do
