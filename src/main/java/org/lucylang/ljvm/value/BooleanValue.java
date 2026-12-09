@@ -35,9 +35,9 @@ public class BooleanValue extends Value {
     @Override
     public Double floatValue() {
         if (this.value.booleanValue()) {
-            return new Double(1);
+            return 1.0;
         } else {
-            return new Double(0);
+            return 0.0;
         }
     }
 

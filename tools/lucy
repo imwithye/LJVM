@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/usr/bin/env bash
 
 DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
-java -jar -Xmx512m $DIR/../lib/lucy.jar $@
+exec java -Xmx512m -jar "$DIR/../lib/lucy.jar" "$@"

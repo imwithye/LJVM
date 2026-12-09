@@ -17,3 +17,9 @@
 * Fix linker error
 * Add array type (experimental)
 * Add example code, minesweeper game
+## Unreleased
+* Modernize toolchain: build on JDK 17+ (tested on 17, 21, 25) with Maven Wrapper
+* Upgrade log4j 2.5 -> 2.26.1 (fixes Log4Shell, CVE-2021-44228), commons-cli 1.11.0, JUnit 4.13.2
+* Pin all Maven plugin versions; replace Travis CI with GitHub Actions
+* Fix `java.lang.Module` name clash in the generated parser on Java 9+
+* Fix piped stdin for `std::input()` and example program bugs
