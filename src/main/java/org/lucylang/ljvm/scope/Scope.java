@@ -98,7 +98,7 @@ public class Scope<K, V> implements Serializable {
             keySet.addAll(scope.keySet());
             scope = scope.getParent();
         }
-        return keySet();
+        return keySet;
     }
 
     @Override

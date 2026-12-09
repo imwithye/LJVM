@@ -13,6 +13,10 @@ import java.util.ArrayList;
 import java.util.Scanner;
 
 public class GetInstruction extends Instruction {
+    // Shared across all GET executions: a Scanner buffers stdin ahead, so creating
+    // a new one per call would drop input already read into the previous buffer.
+    private static final Scanner STDIN = new Scanner(System.in);
+
     public GetInstruction(Operand value) {
         this.type = Type.GET;
         this.operands = new ArrayList<Operand>();
@@ -25,8 +29,7 @@ public class GetInstruction extends Instruction {
     @Override
     public boolean executeValid(Machine vm, Module module) throws InvalidInstruction, TypeUnmatchedException, ValueUnavailableException, UndefinedException, OverdefinedException {
         Register r = this.getRegister(vm, 0);
-        Scanner scanner = new Scanner(System.in);
-        r.assignValue(new StringValue(scanner.next()));
+        r.assignValue(new StringValue(STDIN.next()));
         return false;
     }
 }
