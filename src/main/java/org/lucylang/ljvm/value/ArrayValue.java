@@ -153,6 +153,16 @@ public class ArrayValue extends Value {
         throw new TypeUnmatchedException(new NumberType(), value.getType());
     }
 
+    /** The element at index, for the machine's fast path; valueAt(Value) with a number index. */
+    public Value get(int index) {
+        return this.values[index];
+    }
+
+    /** Stores an element, for the machine's fast path; set(Value, Value) with a number index. */
+    public void set(int index, Value value) {
+        this.values[index] = value;
+    }
+
     @Override
     public void set(Value index, Value value) throws TypeUnmatchedException {
         if (!(index instanceof NumberValue)) {

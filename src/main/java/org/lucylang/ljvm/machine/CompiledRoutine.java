@@ -4,6 +4,7 @@ import org.lucylang.ljvm.machine.instruction.Instruction;
 import org.lucylang.ljvm.machine.instruction.Operand;
 import org.lucylang.ljvm.machine.instruction.RefOperand;
 import org.lucylang.ljvm.machine.instruction.ValueOperand;
+import org.lucylang.ljvm.value.BooleanValue;
 import org.lucylang.ljvm.value.NumberValue;
 import org.lucylang.ljvm.value.Value;
 
@@ -32,12 +33,28 @@ public final class CompiledRoutine {
 
     final int[] code;
     final Value[] constants;
+    // Each constant's tag and, for numbers, its value (see Tag).
+    final byte[] constantTags;
+    final double[] constantNumbers;
     final Instruction[] instructions;
     final int length;
 
     private CompiledRoutine(int[] code, Value[] constants, Instruction[] instructions) {
         this.code = code;
         this.constants = constants;
+        this.constantTags = new byte[constants.length];
+        this.constantNumbers = new double[constants.length];
+        for (int i = 0; i < constants.length; i++) {
+            Value c = constants[i];
+            if (c instanceof NumberValue) {
+                this.constantTags[i] = Tag.NUM;
+                this.constantNumbers[i] = ((NumberValue) c).doubleValue();
+            } else if (c instanceof BooleanValue) {
+                this.constantTags[i] = ((BooleanValue) c).isTrue() ? Tag.TRUE : Tag.FALSE;
+            } else {
+                this.constantTags[i] = Tag.REF;
+            }
+        }
         this.instructions = instructions;
         this.length = code.length / STRIDE;
     }

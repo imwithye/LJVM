@@ -8,6 +8,7 @@ import org.lucylang.ljvm.scope.OverdefinedException;
 import org.lucylang.ljvm.scope.Scope;
 import org.lucylang.ljvm.scope.UndefinedException;
 import org.lucylang.ljvm.type.TypeUnmatchedException;
+import org.lucylang.ljvm.value.ArrayValue;
 import org.lucylang.ljvm.value.BooleanValue;
 import org.lucylang.ljvm.value.NoneValue;
 import org.lucylang.ljvm.value.NumberValue;
@@ -34,10 +35,14 @@ public class Machine {
     protected Scope<String, Register> currentScope;
     protected Scope<String, Module> imports;
     protected ValueStack memoryStack;
-    // Registers of all active calls in one array. The running call owns
-    // registers[base, top); a RefOperand slot is an offset from base. Empty
-    // slots are null and read as None.
+    // Registers of all active calls, as three parallel arrays. The running
+    // call owns slots [base, top); a RefOperand slot is an offset from base.
+    // tags[s] says what slot s holds (see Tag): a number in numbers[s], a
+    // boolean in the tag itself, a Value in registers[s], or nothing (None).
+    // Unboxed numbers and booleans let most instructions allocate nothing.
     protected Value[] registers;
+    protected byte[] tags;
+    protected double[] numbers;
     protected int base;
     protected int top;
     // Number of active calls.
@@ -66,6 +71,8 @@ public class Machine {
         this.pc = 0;
         this.currentScope = null;
         this.registers = new Value[256];
+        this.tags = new byte[256];
+        this.numbers = new double[256];
         this.base = 0;
         this.top = 0;
         this.depth = 0;
@@ -95,8 +102,7 @@ public class Machine {
      * Reads the register in the given slot of the running call.
      */
     public Value load(int slot) {
-        Value value = this.registers[this.base + slot];
-        return value == null ? NoneValue.NONE : value;
+        return value(this.registers, this.tags, this.numbers, this.base, null, slot);
     }
 
     /**
@@ -104,7 +110,7 @@ public class Machine {
      * copied on assignment, so arrays keep value semantics.
      */
     public void store(int slot, Value value) {
-        this.registers[this.base + slot] = value.copy();
+        put(this.registers, this.tags, this.numbers, this.base + slot, value.copy());
     }
 
     public Register getRegister(String ref) {
@@ -179,7 +185,10 @@ public class Machine {
         this.base = this.top;
         this.top = this.base + routine.getFrameSize();
         if (this.top > this.registers.length) {
-            this.registers = Arrays.copyOf(this.registers, Math.max(this.top, this.registers.length * 2));
+            int n = Math.max(this.top, this.registers.length * 2);
+            this.registers = Arrays.copyOf(this.registers, n);
+            this.tags = Arrays.copyOf(this.tags, n);
+            this.numbers = Arrays.copyOf(this.numbers, n);
         }
         this.code = routine.getCompiled();
         this.routineName = name;
@@ -192,6 +201,7 @@ public class Machine {
      * back on the caller's CALL instruction.
      */
     private void leave() {
+        Arrays.fill(this.tags, this.base, this.top, Tag.EMPTY);
         Arrays.fill(this.registers, this.base, this.top, null);
         int d = --this.depth;
         this.code = this.savedCode[d];
@@ -205,16 +215,62 @@ public class Machine {
         this.savedScope[d] = null;
     }
 
-    /**
-     * Reads an operand of compiled code: a register slot (>= 0) of the frame
-     * at base, or a constant (~index).
-     */
-    private static Value read(Value[] registers, int base, Value[] constants, int operand) {
-        if (operand >= 0) {
-            Value value = registers[base + operand];
-            return value == null ? NoneValue.NONE : value;
+    // Operands of compiled code are a register slot (>= 0) of the frame at
+    // base, or a constant (~index). r, t and d are the registers, tags and
+    // numbers; k, kt and kd the constants, their tags and numbers.
+
+    private static byte tag(byte[] t, int base, byte[] kt, int operand) {
+        return operand >= 0 ? t[base + operand] : kt[~operand];
+    }
+
+    /** The number in an operand whose tag is NUM. */
+    private static double num(double[] d, int base, double[] kd, int operand) {
+        return operand >= 0 ? d[base + operand] : kd[~operand];
+    }
+
+    /** An operand as a Value, boxing a number or boolean. */
+    private static Value value(Value[] r, byte[] t, double[] d, int base, Value[] k, int operand) {
+        if (operand < 0) {
+            return k[~operand];
         }
-        return constants[~operand];
+        int s = base + operand;
+        switch (t[s]) {
+            case Tag.NUM:
+                return new NumberValue(d[s]);
+            case Tag.TRUE:
+                return BooleanValue.TRUE;
+            case Tag.FALSE:
+                return BooleanValue.FALSE;
+            case Tag.REF:
+                return r[s];
+            default:
+                return NoneValue.NONE;
+        }
+    }
+
+    /** Stores a Value in absolute slot s, unboxing numbers and booleans. */
+    private static void put(Value[] r, byte[] t, double[] d, int s, Value value) {
+        if (value instanceof NumberValue) {
+            d[s] = ((NumberValue) value).doubleValue();
+            t[s] = Tag.NUM;
+        } else if (value instanceof BooleanValue) {
+            t[s] = ((BooleanValue) value).isTrue() ? Tag.TRUE : Tag.FALSE;
+        } else {
+            r[s] = value;
+            t[s] = Tag.REF;
+        }
+    }
+
+    /** A branch condition operand. */
+    private static boolean condition(Value[] r, byte[] t, double[] d, int base, Value[] k, byte[] kt, int operand) throws ValueUnavailableException {
+        byte g = tag(t, base, kt, operand);
+        if (g == Tag.TRUE) {
+            return true;
+        }
+        if (g == Tag.FALSE) {
+            return false;
+        }
+        return isTrue(value(r, t, d, base, k, operand));
     }
 
     /**
@@ -236,15 +292,20 @@ public class Machine {
      * that uses or changes them (calls, returns, generic instructions) and
      * reloaded after.
      *
-     * Arithmetic, comparisons and branches have fast paths for numbers and
-     * booleans that compute directly; other operand types go through the
-     * Value methods, which also raise the type errors.
+     * Numbers and booleans in registers and constants are unboxed (see Tag).
+     * Arithmetic, comparisons, branches and array indexing on them compute
+     * directly without allocating; other operand types are boxed into Values
+     * and go through the Value methods, which also raise the type errors.
      */
     private void run(Module module, int stopDepth) throws InvalidInstruction, TypeUnmatchedException, ValueUnavailableException, UndefinedException, OverdefinedException {
         CompiledRoutine routine = this.code;
         int[] code = routine.code;
         Value[] k = routine.constants;
+        byte[] kt = routine.constantTags;
+        double[] kd = routine.constantNumbers;
         Value[] r = this.registers;
+        byte[] t = this.tags;
+        double[] d = this.numbers;
         int base = this.base;
         int pc = this.pc;
         while (true) {
@@ -258,124 +319,186 @@ public class Machine {
                 routine = this.code;
                 code = routine.code;
                 k = routine.constants;
+                kt = routine.constantTags;
+                kd = routine.constantNumbers;
                 r = this.registers;
+                t = this.tags;
+                d = this.numbers;
                 base = this.base;
                 pc = this.pc + 1;
                 continue;
             }
             int i = pc * CompiledRoutine.STRIDE;
             switch (code[i]) {
-                case Op.MOV:
-                    r[base + code[i + 1]] = read(r, base, k, code[i + 2]).copy();
+                case Op.MOV: {
+                    int a = code[i + 2];
+                    int s = base + code[i + 1];
+                    if (tag(t, base, kt, a) == Tag.NUM) {
+                        d[s] = num(d, base, kd, a);
+                        t[s] = Tag.NUM;
+                    } else {
+                        put(r, t, d, s, value(r, t, d, base, k, a).copy());
+                    }
                     break;
+                }
                 case Op.ADD: {
-                    Value a = read(r, base, k, code[i + 2]);
-                    Value b = read(r, base, k, code[i + 3]);
-                    r[base + code[i + 1]] = a instanceof NumberValue && b instanceof NumberValue
-                            ? new NumberValue(((NumberValue) a).doubleValue() + ((NumberValue) b).doubleValue())
-                            : a.add(b).copy();
+                    int a = code[i + 2];
+                    int b = code[i + 3];
+                    int s = base + code[i + 1];
+                    if (tag(t, base, kt, a) == Tag.NUM && tag(t, base, kt, b) == Tag.NUM) {
+                        d[s] = num(d, base, kd, a) + num(d, base, kd, b);
+                        t[s] = Tag.NUM;
+                    } else {
+                        put(r, t, d, s, value(r, t, d, base, k, a).add(value(r, t, d, base, k, b)).copy());
+                    }
                     break;
                 }
                 case Op.SUB: {
-                    Value a = read(r, base, k, code[i + 2]);
-                    Value b = read(r, base, k, code[i + 3]);
-                    r[base + code[i + 1]] = a instanceof NumberValue && b instanceof NumberValue
-                            ? new NumberValue(((NumberValue) a).doubleValue() - ((NumberValue) b).doubleValue())
-                            : a.sub(b).copy();
+                    int a = code[i + 2];
+                    int b = code[i + 3];
+                    int s = base + code[i + 1];
+                    if (tag(t, base, kt, a) == Tag.NUM && tag(t, base, kt, b) == Tag.NUM) {
+                        d[s] = num(d, base, kd, a) - num(d, base, kd, b);
+                        t[s] = Tag.NUM;
+                    } else {
+                        put(r, t, d, s, value(r, t, d, base, k, a).sub(value(r, t, d, base, k, b)).copy());
+                    }
                     break;
                 }
                 case Op.MUL: {
-                    Value a = read(r, base, k, code[i + 2]);
-                    Value b = read(r, base, k, code[i + 3]);
-                    r[base + code[i + 1]] = a instanceof NumberValue && b instanceof NumberValue
-                            ? new NumberValue(((NumberValue) a).doubleValue() * ((NumberValue) b).doubleValue())
-                            : a.mul(b).copy();
+                    int a = code[i + 2];
+                    int b = code[i + 3];
+                    int s = base + code[i + 1];
+                    if (tag(t, base, kt, a) == Tag.NUM && tag(t, base, kt, b) == Tag.NUM) {
+                        d[s] = num(d, base, kd, a) * num(d, base, kd, b);
+                        t[s] = Tag.NUM;
+                    } else {
+                        put(r, t, d, s, value(r, t, d, base, k, a).mul(value(r, t, d, base, k, b)).copy());
+                    }
                     break;
                 }
                 case Op.DIV: {
-                    Value a = read(r, base, k, code[i + 2]);
-                    Value b = read(r, base, k, code[i + 3]);
-                    r[base + code[i + 1]] = a instanceof NumberValue && b instanceof NumberValue
-                            ? new NumberValue(((NumberValue) a).doubleValue() / ((NumberValue) b).doubleValue())
-                            : a.div(b).copy();
+                    int a = code[i + 2];
+                    int b = code[i + 3];
+                    int s = base + code[i + 1];
+                    if (tag(t, base, kt, a) == Tag.NUM && tag(t, base, kt, b) == Tag.NUM) {
+                        d[s] = num(d, base, kd, a) / num(d, base, kd, b);
+                        t[s] = Tag.NUM;
+                    } else {
+                        put(r, t, d, s, value(r, t, d, base, k, a).div(value(r, t, d, base, k, b)).copy());
+                    }
                     break;
                 }
                 case Op.AND:
-                    r[base + code[i + 1]] = read(r, base, k, code[i + 2]).and(read(r, base, k, code[i + 3])).copy();
+                    put(r, t, d, base + code[i + 1], value(r, t, d, base, k, code[i + 2]).and(value(r, t, d, base, k, code[i + 3])).copy());
                     break;
                 case Op.OR:
-                    r[base + code[i + 1]] = read(r, base, k, code[i + 2]).or(read(r, base, k, code[i + 3])).copy();
+                    put(r, t, d, base + code[i + 1], value(r, t, d, base, k, code[i + 2]).or(value(r, t, d, base, k, code[i + 3])).copy());
                     break;
                 case Op.NOT:
-                    r[base + code[i + 1]] = read(r, base, k, code[i + 2]).not().copy();
+                    put(r, t, d, base + code[i + 1], value(r, t, d, base, k, code[i + 2]).not().copy());
                     break;
                 case Op.EQU: {
-                    Value a = read(r, base, k, code[i + 2]);
-                    Value b = read(r, base, k, code[i + 3]);
-                    r[base + code[i + 1]] = a instanceof NumberValue && b instanceof NumberValue
-                            ? BooleanValue.valueOf(NumberValue.equal(((NumberValue) a).doubleValue(), ((NumberValue) b).doubleValue()))
-                            : a.equ(b).copy();
+                    int a = code[i + 2];
+                    int b = code[i + 3];
+                    int s = base + code[i + 1];
+                    if (tag(t, base, kt, a) == Tag.NUM && tag(t, base, kt, b) == Tag.NUM) {
+                        t[s] = NumberValue.equal(num(d, base, kd, a), num(d, base, kd, b)) ? Tag.TRUE : Tag.FALSE;
+                    } else {
+                        put(r, t, d, s, value(r, t, d, base, k, a).equ(value(r, t, d, base, k, b)).copy());
+                    }
                     break;
                 }
                 case Op.LES: {
-                    Value a = read(r, base, k, code[i + 2]);
-                    Value b = read(r, base, k, code[i + 3]);
-                    r[base + code[i + 1]] = a instanceof NumberValue && b instanceof NumberValue
-                            ? BooleanValue.valueOf(NumberValue.less(((NumberValue) a).doubleValue(), ((NumberValue) b).doubleValue()))
-                            : a.les(b).copy();
+                    int a = code[i + 2];
+                    int b = code[i + 3];
+                    int s = base + code[i + 1];
+                    if (tag(t, base, kt, a) == Tag.NUM && tag(t, base, kt, b) == Tag.NUM) {
+                        t[s] = NumberValue.less(num(d, base, kd, a), num(d, base, kd, b)) ? Tag.TRUE : Tag.FALSE;
+                    } else {
+                        put(r, t, d, s, value(r, t, d, base, k, a).les(value(r, t, d, base, k, b)).copy());
+                    }
                     break;
                 }
                 case Op.GRE: {
-                    Value a = read(r, base, k, code[i + 2]);
-                    Value b = read(r, base, k, code[i + 3]);
-                    r[base + code[i + 1]] = a instanceof NumberValue && b instanceof NumberValue
-                            ? BooleanValue.valueOf(NumberValue.greater(((NumberValue) a).doubleValue(), ((NumberValue) b).doubleValue()))
-                            : a.gre(b).copy();
+                    int a = code[i + 2];
+                    int b = code[i + 3];
+                    int s = base + code[i + 1];
+                    if (tag(t, base, kt, a) == Tag.NUM && tag(t, base, kt, b) == Tag.NUM) {
+                        t[s] = NumberValue.greater(num(d, base, kd, a), num(d, base, kd, b)) ? Tag.TRUE : Tag.FALSE;
+                    } else {
+                        put(r, t, d, s, value(r, t, d, base, k, a).gre(value(r, t, d, base, k, b)).copy());
+                    }
                     break;
                 }
                 case Op.LEQ: {
-                    Value a = read(r, base, k, code[i + 2]);
-                    Value b = read(r, base, k, code[i + 3]);
-                    r[base + code[i + 1]] = a instanceof NumberValue && b instanceof NumberValue
-                            ? BooleanValue.valueOf(NumberValue.lessOrEqual(((NumberValue) a).doubleValue(), ((NumberValue) b).doubleValue()))
-                            : a.leq(b).copy();
+                    int a = code[i + 2];
+                    int b = code[i + 3];
+                    int s = base + code[i + 1];
+                    if (tag(t, base, kt, a) == Tag.NUM && tag(t, base, kt, b) == Tag.NUM) {
+                        t[s] = NumberValue.lessOrEqual(num(d, base, kd, a), num(d, base, kd, b)) ? Tag.TRUE : Tag.FALSE;
+                    } else {
+                        put(r, t, d, s, value(r, t, d, base, k, a).leq(value(r, t, d, base, k, b)).copy());
+                    }
                     break;
                 }
                 case Op.GEQ: {
-                    Value a = read(r, base, k, code[i + 2]);
-                    Value b = read(r, base, k, code[i + 3]);
-                    r[base + code[i + 1]] = a instanceof NumberValue && b instanceof NumberValue
-                            ? BooleanValue.valueOf(NumberValue.greaterOrEqual(((NumberValue) a).doubleValue(), ((NumberValue) b).doubleValue()))
-                            : a.geq(b).copy();
+                    int a = code[i + 2];
+                    int b = code[i + 3];
+                    int s = base + code[i + 1];
+                    if (tag(t, base, kt, a) == Tag.NUM && tag(t, base, kt, b) == Tag.NUM) {
+                        t[s] = NumberValue.greaterOrEqual(num(d, base, kd, a), num(d, base, kd, b)) ? Tag.TRUE : Tag.FALSE;
+                    } else {
+                        put(r, t, d, s, value(r, t, d, base, k, a).geq(value(r, t, d, base, k, b)).copy());
+                    }
                     break;
                 }
-                case Op.VALUEAT:
-                    r[base + code[i + 1]] = read(r, base, k, code[i + 2]).valueAt(read(r, base, k, code[i + 3])).copy();
+                case Op.VALUEAT: {
+                    int a = code[i + 2];
+                    int b = code[i + 3];
+                    int s = base + code[i + 1];
+                    Value array = a >= 0 && t[base + a] == Tag.REF ? r[base + a] : null;
+                    if (array instanceof ArrayValue && tag(t, base, kt, b) == Tag.NUM) {
+                        // Same as valueAt() with a number index, without boxing it.
+                        Value element = ((ArrayValue) array).get((int) num(d, base, kd, b));
+                        put(r, t, d, s, element.copy());
+                    } else {
+                        put(r, t, d, s, value(r, t, d, base, k, a).valueAt(value(r, t, d, base, k, b)).copy());
+                    }
                     break;
-                case Op.SET:
+                }
+                case Op.SET: {
                     // Modifies the array held in the register in place.
-                    read(r, base, k, code[i + 1]).set(read(r, base, k, code[i + 2]), read(r, base, k, code[i + 3]));
+                    int a = code[i + 1];
+                    int b = code[i + 2];
+                    Value array = a >= 0 && t[base + a] == Tag.REF ? r[base + a] : null;
+                    if (array instanceof ArrayValue && tag(t, base, kt, b) == Tag.NUM) {
+                        ((ArrayValue) array).set((int) num(d, base, kd, b), value(r, t, d, base, k, code[i + 3]));
+                    } else {
+                        value(r, t, d, base, k, a).set(value(r, t, d, base, k, b), value(r, t, d, base, k, code[i + 3]));
+                    }
                     break;
+                }
                 case Op.PUSH:
-                    this.memoryStack.push(read(r, base, k, code[i + 1]).copy());
+                    this.memoryStack.push(value(r, t, d, base, k, code[i + 1]).copy());
                     break;
                 case Op.POP:
-                    r[base + code[i + 1]] = this.memoryStack.peek().copy();
+                    put(r, t, d, base + code[i + 1], this.memoryStack.peek().copy());
                     this.memoryStack.pop();
                     break;
                 case Op.PEEK:
-                    r[base + code[i + 1]] = this.memoryStack.peek().copy();
+                    put(r, t, d, base + code[i + 1], this.memoryStack.peek().copy());
                     break;
                 case Op.GOTO:
                     pc = code[i + 1];
                     break;
                 case Op.BEQ:
-                    if (isTrue(read(r, base, k, code[i + 1]))) {
+                    if (condition(r, t, d, base, k, kt, code[i + 1])) {
                         pc = code[i + 2];
                     }
                     break;
                 case Op.BNE:
-                    if (!isTrue(read(r, base, k, code[i + 1]))) {
+                    if (!condition(r, t, d, base, k, kt, code[i + 1])) {
                         pc = code[i + 2];
                     }
                     break;
@@ -387,7 +510,11 @@ public class Machine {
                     routine = this.code;
                     code = routine.code;
                     k = routine.constants;
+                    kt = routine.constantTags;
+                    kd = routine.constantNumbers;
                     r = this.registers;
+                    t = this.tags;
+                    d = this.numbers;
                     base = this.base;
                     pc = this.pc;
                     break;
@@ -405,7 +532,11 @@ public class Machine {
                     routine = this.code;
                     code = routine.code;
                     k = routine.constants;
+                    kt = routine.constantTags;
+                    kd = routine.constantNumbers;
                     r = this.registers;
+                    t = this.tags;
+                    d = this.numbers;
                     base = this.base;
                     pc = this.pc;
                     break;
