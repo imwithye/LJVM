@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 # Benchmark the Lucy VM against equivalent C programs.
 #
-# Usage: benchmarks/run.sh [-r RUNS] [-o RESULT.md] [BENCH...]
+# Usage: benchmarks/run.sh [-r RUNS] [-s | -o RESULT.md] [-n] [BENCH...]
 #
 #   -r RUNS   timed runs per program; the median is reported (default 5)
-#   -o FILE   also write the markdown report to FILE
+#   -s        save the report to benchmarks/results/<UTC time>-jdk<N>.md
+#   -o FILE   save the report to FILE
+#   -n        do not rebuild the Lucy jar first (default: rebuild with ./mvnw)
 #   BENCH     subset of benchmarks to run (default: all; empty always runs)
 #
-# Requires: JDK 17+, a C compiler (CC, default cc). The Lucy jar is built
-# with ./mvnw when missing. Set BENCH_NOTE to add a note to the report
-# (e.g. "Docker eclipse-temurin:21").
+# Requires: JDK 17+ and a C compiler (CC, default cc). Set BENCH_NOTE to add
+# a note to the report (e.g. "Docker eclipse-temurin:21").
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -18,6 +19,8 @@ JAR="$ROOT/target/lucy-0.2.1.jar"
 CC="${CC:-cc}"
 RUNS=5
 OUT=""
+SAVE=0
+REBUILD=1
 
 # name:n:reps
 #   n     workload size, read from stdin by both the Lucy and the C program
@@ -31,11 +34,13 @@ BENCHMARKS=(
     "sort:2000:100"
 )
 
-while getopts "r:o:h" opt; do
+while getopts "r:o:snh" opt; do
     case "$opt" in
         r) RUNS="$OPTARG" ;;
         o) OUT="$OPTARG" ;;
-        *) sed -n '2,13p' "$0"; exit 1 ;;
+        s) SAVE=1 ;;
+        n) REBUILD=0 ;;
+        *) sed -n '2,14p' "$0"; exit 1 ;;
     esac
 done
 shift $((OPTIND - 1))
@@ -46,9 +51,14 @@ trap 'rm -rf "$BUILD"' EXIT
 
 log() { echo "$@" >&2; }
 
-if [[ ! -f "$JAR" ]]; then
+if [[ "$REBUILD" == 1 || ! -f "$JAR" ]]; then
     log "Building $JAR ..."
     (cd "$ROOT" && ./mvnw -B -q -ntp package -DskipTests) >&2
+fi
+
+if [[ "$SAVE" == 1 && -z "$OUT" ]]; then
+    jdk=$(java -version 2>&1 | head -1 | sed -E 's/.*version "([0-9]+).*/\1/')
+    OUT="$BENCH_DIR/results/$(date -u +%Y-%m-%d-%H%M%S)-jdk$jdk.md"
 fi
 
 # time_us INPUT CMD... -> elapsed microseconds of one run
@@ -130,7 +140,7 @@ report=$(cat <<EOF
 # Lucy VM benchmark
 
 - Date: $(date -u +"%Y-%m-%d %H:%M UTC")
-- Commit: $(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)
+- Commit: $(git -C "$ROOT" describe --always --dirty 2>/dev/null || echo unknown)
 - CPU: $cpu ($(getconf _NPROCESSORS_ONLN 2>/dev/null || echo "?") cores)
 - OS: $(uname -sr)
 - Java: $(java -version 2>&1 | head -1)

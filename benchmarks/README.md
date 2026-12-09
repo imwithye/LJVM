@@ -17,23 +17,36 @@ timing anything.
 
 ## Running
 
-```sh
-benchmarks/run.sh                     # all benchmarks, 5 runs each, print a report
-benchmarks/run.sh -r 3 fib loop       # a subset, 3 runs each
-benchmarks/run.sh -o benchmarks/results/$(date +%F)-jdk21.md
-```
-
-Requires JDK 17+ and a C compiler (`CC`, default `cc`). The jar is built with
-`./mvnw` if `target/lucy-0.2.1.jar` is missing; rebuild it yourself after
-changing the VM.
-
-The recorded results were produced in a container:
+In Docker (recommended; needs only Docker):
 
 ```sh
-docker run --rm -v "$PWD":/src -w /src -e BENCH_NOTE="Docker eclipse-temurin:21" \
-  eclipse-temurin:21 bash -c 'apt-get update -qq && apt-get install -y -qq gcc libc6-dev git >/dev/null \
-  && git config --global --add safe.directory /src && benchmarks/run.sh -o benchmarks/results/<file>.md'
+benchmarks/docker.sh -s                 # all benchmarks on JDK 21, save a result file
+benchmarks/docker.sh -j 25 -s           # same on JDK 25
+benchmarks/docker.sh -r 3 fib loop      # a subset, 3 runs each, print only
 ```
+
+Set `DOCKER="sudo docker"` if your user cannot reach the Docker daemon.
+
+Directly on the host (needs JDK 17+ and a C compiler, `CC`, default `cc`):
+
+```sh
+benchmarks/run.sh -s
+```
+
+Options of `run.sh` (also accepted by `docker.sh`):
+
+| Option | Meaning |
+|---|---|
+| `-r RUNS` | Timed runs per program, median reported (default 5) |
+| `-s` | Save the report as `results/<UTC date-time>-jdk<N>.md` |
+| `-o FILE` | Save the report to `FILE` |
+| `-n` | Skip rebuilding the jar (by default it is rebuilt, so VM changes are measured) |
+| `BENCH...` | Only these benchmarks (`empty` always runs, for the startup time) |
+
+Every saved report records the commit (`-dirty` when the tree has uncommitted
+changes), CPU, OS, JDK and compiler, so runs can be compared over time. Two
+back-to-back runs of `fib` differed by about 3%, so treat smaller differences
+as noise.
 
 ## Method
 
