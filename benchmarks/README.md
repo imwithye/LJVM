@@ -62,9 +62,14 @@ as noise.
   time minus C `empty`, divided by `C reps`.
 - Lucy runs each workload once, so JIT warm-up is part of its time, as it is
   for a real Lucy program.
-- Sizes changed over time: `fib` used n=23 until it became too fast to time
-  reliably and now uses n=27. Compare results only for the same `n`; each
-  report lists it.
+- Sizes changed over time as the VM got faster: `fib` used n=23, then n=27;
+  since then every workload is sized to run for roughly a second in Lucy
+  (fib 30, loop 5,000,000, taylor 20,000, sort 6,000). With shorter runs, JIT
+  warm-up varied more than the changes being measured: three runs of the same
+  jar gave a fib(27) net time of 75, 144 and 177 ms. Compare results only for
+  the same `n`; each report lists it.
+- For comparing two versions of the VM, an interleaved A/B (alternating runs of
+  both jars, median of each) is more reliable than two separate reports.
 
 ## Notes on the language
 
