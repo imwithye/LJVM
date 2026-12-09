@@ -78,7 +78,7 @@ public abstract class Instruction implements Serializable {
         if (operand instanceof RefOperand) {
             RefOperand ref = (RefOperand) operand;
             if (ref.getSlot() >= 0 && vm.hasFrame()) {
-                return vm.getRegister(ref.getSlot()).getValue();
+                return vm.load(ref.getSlot());
             }
             return vm.getValue(ref.getValue());
         }
@@ -91,15 +91,28 @@ public abstract class Instruction implements Serializable {
         }
     }
 
-    public Register getRegister(Machine vm, int pos) throws InvalidInstruction {
+    /**
+     * Stores a value into the register named by the operand at pos.
+     */
+    public void setValue(Machine vm, int pos, Value value) throws InvalidInstruction {
         Operand operand = this.getOperand(pos);
         if (operand instanceof RefOperand) {
             RefOperand ref = (RefOperand) operand;
             if (ref.getSlot() >= 0 && vm.hasFrame()) {
-                return vm.getRegister(ref.getSlot());
+                vm.store(ref.getSlot(), value);
+            } else {
+                vm.getRegister(ref.getValue()).assignValue(value);
             }
-            return vm.getRegister(ref.getValue());
+            return;
         }
+        throw new InvalidInstruction(operand.getValue(), this);
+    }
+
+    /**
+     * Looks a register up by name, outside the frame of a routine call.
+     */
+    public Register getRegister(Machine vm, int pos) throws InvalidInstruction {
+        Operand operand = this.getOperand(pos);
         if (operand.getValue() instanceof String) {
             return vm.getRegister((String) operand.getValue());
         } else {

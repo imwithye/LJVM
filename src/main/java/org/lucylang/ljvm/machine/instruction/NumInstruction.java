@@ -1,7 +1,6 @@
 package org.lucylang.ljvm.machine.instruction;
 
 import org.lucylang.ljvm.machine.Machine;
-import org.lucylang.ljvm.machine.Register;
 import org.lucylang.ljvm.machine.module.Module;
 import org.lucylang.ljvm.scope.UndefinedException;
 import org.lucylang.ljvm.value.Value;
@@ -23,8 +22,7 @@ public class NumInstruction extends Instruction {
     @Override
     public boolean executeValid(Machine vm, Module module) throws InvalidInstruction, ValueUnavailableException, UndefinedException {
         Value v = this.getValue(vm, 1);
-        Register result = this.getRegister(vm, 0);
-        result.assignValue(v.toNumberValue());
+        this.setValue(vm, 0, v.toNumberValue());
         return false;
     }
 }

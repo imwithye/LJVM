@@ -13,26 +13,71 @@ import org.lucylang.ljvm.value.NoneValue;
 import org.lucylang.ljvm.value.Value;
 import org.lucylang.ljvm.value.ValueUnavailableException;
 
-import java.util.Stack;
+import java.util.Arrays;
 
+/**
+ * The Lucy virtual machine.
+ *
+ * Calls do not recurse on the Java stack: CALL saves the running call in the
+ * machine's own call stack and switches to the callee, and RET switches back,
+ * all inside one interpreter loop. The call depth is therefore limited by
+ * memory and {@link #MAX_CALL_DEPTH}, not by the JVM thread stack.
+ */
 public class Machine {
+    /**
+     * Maximum depth of nested Lucy calls; set with -Dlucy.maxCallDepth.
+     */
+    public static final int MAX_CALL_DEPTH = Integer.getInteger("lucy.maxCallDepth", 1_000_000);
+
     protected int pc;
     protected Scope<String, Register> currentScope;
     protected Scope<String, Module> imports;
-    protected Stack<Value> memoryStack;
-    // Registers of the running routine, indexed by RefOperand slot.
-    protected Register[] frame;
+    protected ValueStack memoryStack;
+    // Registers of all active calls in one array. The running call owns
+    // registers[base, top); a RefOperand slot is an offset from base. Empty
+    // slots are null and read as None.
+    protected Value[] registers;
+    protected int base;
+    protected int top;
+    // Number of active calls.
+    protected int depth;
+
+    // The running call.
+    private Instruction[] code;
+    private String routineName;
+
+    // Saved state of each caller: entry d holds the state from before the
+    // call at depth d + 1 started. Parallel arrays, so a call allocates
+    // nothing.
+    private Instruction[][] savedCode;
+    private String[] savedName;
+    private int[] savedPc;
+    private int[] savedBase;
+    private int[] savedTop;
+    private Scope<String, Register>[] savedScope;
 
     public Machine() {
         this.reset();
     }
 
+    @SuppressWarnings("unchecked")
     public Machine reset() {
         this.pc = 0;
         this.currentScope = null;
-        this.frame = null;
+        this.registers = new Value[256];
+        this.base = 0;
+        this.top = 0;
+        this.depth = 0;
+        this.code = null;
+        this.routineName = null;
+        this.savedCode = new Instruction[64][];
+        this.savedName = new String[64];
+        this.savedPc = new int[64];
+        this.savedBase = new int[64];
+        this.savedTop = new int[64];
+        this.savedScope = (Scope<String, Register>[]) new Scope[64];
         this.imports = new Scope<String, Module>();
-        this.memoryStack = new Stack<Value>();
+        this.memoryStack = new ValueStack();
         return this;
     }
 
@@ -42,20 +87,23 @@ public class Machine {
     }
 
     public boolean hasFrame() {
-        return this.frame != null;
+        return this.depth > 0;
     }
 
     /**
-     * Returns the register in the given slot of the current frame, creating
-     * it on first use.
+     * Reads the register in the given slot of the running call.
      */
-    public Register getRegister(int slot) {
-        Register r = this.frame[slot];
-        if (r == null) {
-            r = new Register(new NoneValue());
-            this.frame[slot] = r;
-        }
-        return r;
+    public Value load(int slot) {
+        Value value = this.registers[this.base + slot];
+        return value == null ? NoneValue.NONE : value;
+    }
+
+    /**
+     * Writes the register in the given slot of the running call. Values are
+     * copied on assignment, so arrays keep value semantics.
+     */
+    public void store(int slot, Value value) {
+        this.registers[this.base + slot] = value.copy();
     }
 
     public Register getRegister(String ref) {
@@ -92,28 +140,93 @@ public class Machine {
         return this.memoryStack.peek();
     }
 
-    private Machine execute(Instruction[] instructions, int pos, Module module) throws InvalidInstruction, TypeUnmatchedException, ValueUnavailableException, UndefinedException, OverdefinedException {
-        assert instructions != null;
-        assert module != null;
-        if (instructions == null) {
-            return this;
+    /**
+     * Starts a call of the routine from the running one: saves the caller's
+     * state and switches to the callee. Used by CALL; the interpreter loop
+     * then continues in the callee. The program counter is left at -1 so the
+     * loop's increment starts the callee at its first instruction.
+     *
+     * @throws StackOverflowException if the call depth would exceed {@link #MAX_CALL_DEPTH}
+     */
+    public void enter(Routine routine, String name) throws InvalidInstruction {
+        if (this.depth >= MAX_CALL_DEPTH) {
+            throw new StackOverflowException(MAX_CALL_DEPTH, this.callTrace(name));
         }
-        boolean hasReturn = false;
-        this.pc = pos;
-        while (this.pc < instructions.length) {
-            Instruction i = instructions[this.pc];
-            // Operands were checked by Routine.validate() before the call.
-            if (!i.executeValid(this, module)) {
-                this.pc++;
+        routine.validate();
+        int d = this.depth;
+        if (d == this.savedPc.length) {
+            int n = d * 2;
+            this.savedCode = Arrays.copyOf(this.savedCode, n);
+            this.savedName = Arrays.copyOf(this.savedName, n);
+            this.savedPc = Arrays.copyOf(this.savedPc, n);
+            this.savedBase = Arrays.copyOf(this.savedBase, n);
+            this.savedTop = Arrays.copyOf(this.savedTop, n);
+            this.savedScope = Arrays.copyOf(this.savedScope, n);
+        }
+        this.savedCode[d] = this.code;
+        this.savedName[d] = this.routineName;
+        this.savedPc[d] = this.pc;
+        this.savedBase[d] = this.base;
+        this.savedTop[d] = this.top;
+        this.savedScope[d] = this.currentScope;
+        this.depth = d + 1;
+
+        // The callee's registers start at the current top. Its slots are null
+        // (cleared when their previous user returned), so nothing is
+        // allocated. A name scope is only created if something looks a
+        // register up by name.
+        this.base = this.top;
+        this.top = this.base + routine.getFrameSize();
+        if (this.top > this.registers.length) {
+            this.registers = Arrays.copyOf(this.registers, Math.max(this.top, this.registers.length * 2));
+        }
+        this.code = routine.getInstructions();
+        this.routineName = name;
+        this.currentScope = null;
+        this.pc = -1;
+    }
+
+    /**
+     * Ends the running call and restores its caller, with the program counter
+     * back on the caller's CALL instruction.
+     */
+    private void leave() {
+        Arrays.fill(this.registers, this.base, this.top, null);
+        int d = --this.depth;
+        this.code = this.savedCode[d];
+        this.routineName = this.savedName[d];
+        this.pc = this.savedPc[d];
+        this.base = this.savedBase[d];
+        this.top = this.savedTop[d];
+        this.currentScope = this.savedScope[d];
+        this.savedCode[d] = null;
+        this.savedName[d] = null;
+        this.savedScope[d] = null;
+    }
+
+    /**
+     * Runs instructions until the call depth drops back to stopDepth.
+     */
+    private void run(Module module, int stopDepth) throws InvalidInstruction, TypeUnmatchedException, ValueUnavailableException, UndefinedException, OverdefinedException {
+        while (true) {
+            Instruction[] code = this.code;
+            boolean returned;
+            if (this.pc < code.length) {
+                // Operands were checked by Routine.validate() on entry.
+                returned = code[this.pc].executeValid(this, module);
             } else {
-                hasReturn = true;
-                break;
+                // Falling off the end returns None.
+                this.pushValue(NoneValue.NONE);
+                returned = true;
             }
+            if (returned) {
+                this.leave();
+                if (this.depth == stopDepth) {
+                    return;
+                }
+            }
+            this.pc++;
         }
-        if (!hasReturn) {
-            this.pushValue(new NoneValue());
-        }
-        return this;
     }
 
     public Machine call(Module module, String routineName) throws InvalidInstruction, TypeUnmatchedException, ValueUnavailableException, UndefinedException, OverdefinedException {
@@ -122,27 +235,62 @@ public class Machine {
         return this.call(module, routineName, module.getRoutine(routineName));
     }
 
+    /**
+     * Calls a routine and runs it, and everything it calls, to completion.
+     * Its return value is left on the operand stack.
+     */
     public Machine call(Module module, String routineName, Routine routine) throws InvalidInstruction, TypeUnmatchedException, ValueUnavailableException, UndefinedException, OverdefinedException {
         assert module != null;
         assert routine != null;
-        routine.validate();
-        Scope<String, Register> currentScope = this.currentScope;
-        Register[] frame = this.frame;
-        int next = this.pc;
-        // Registers live in the frame; a name scope is only created if
-        // something looks a register up by name.
-        this.currentScope = null;
-        this.frame = new Register[routine.getFrameSize()];
-        this.execute(routine.getInstructions(), 0, module);
-        this.pc = next;
-        this.currentScope = currentScope;
-        this.frame = frame;
+        int stopDepth = this.depth;
+        this.enter(routine, routineName);
+        this.pc = 0;
+        try {
+            this.run(module, stopDepth);
+        } catch (Throwable t) {
+            // Unwind the calls this invocation started, then rethrow.
+            while (this.depth > stopDepth) {
+                this.leave();
+            }
+            throw t;
+        }
         return this;
+    }
+
+    /**
+     * Describes the active calls plus the one being entered, innermost first,
+     * collapsing runs of the same routine.
+     */
+    private String callTrace(String entering) {
+        // Innermost first: the routine being entered, the running one, then
+        // each caller. savedName[0] is the state before the first call.
+        int count = this.depth + 1;
+        String[] names = new String[count];
+        names[0] = entering;
+        names[1] = this.routineName;
+        for (int i = 2; i < count; i++) {
+            names[i] = this.savedName[this.depth - i + 1];
+        }
+        StringBuilder trace = new StringBuilder();
+        int lines = 0;
+        for (int i = 0; i < count && lines < 20; ) {
+            int j = i;
+            while (j + 1 < count && names[j + 1] != null && names[j + 1].equals(names[i])) {
+                j++;
+            }
+            trace.append("    at ").append(names[i]).append('\n');
+            if (j > i) {
+                trace.append("    ... ").append(j - i).append(" more call(s) of ").append(names[i]).append('\n');
+            }
+            lines++;
+            i = j + 1;
+        }
+        return trace.toString();
     }
 
     public Value execute(Module module) throws InvalidInstruction, TypeUnmatchedException, ValueUnavailableException, UndefinedException, OverdefinedException, NotExecutableException {
         assert module != null;
-        if(!module.isMain()) {
+        if (!module.isMain()) {
             throw new NotExecutableException(module);
         }
         this.call(module, "main");

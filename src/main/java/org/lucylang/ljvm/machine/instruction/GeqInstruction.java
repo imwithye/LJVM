@@ -1,7 +1,6 @@
 package org.lucylang.ljvm.machine.instruction;
 
 import org.lucylang.ljvm.machine.Machine;
-import org.lucylang.ljvm.machine.Register;
 import org.lucylang.ljvm.machine.module.Module;
 import org.lucylang.ljvm.scope.OverdefinedException;
 import org.lucylang.ljvm.scope.UndefinedException;
@@ -30,8 +29,7 @@ public class GeqInstruction extends Instruction {
     public boolean executeValid(Machine vm, Module module) throws InvalidInstruction, TypeUnmatchedException, ValueUnavailableException, UndefinedException, OverdefinedException {
         Value v1 = this.getValue(vm, 1);
         Value v2 = this.getValue(vm, 2);
-        Register result = this.getRegister(vm, 0);
-        result.assignValue(v1.geq(v2));
+        this.setValue(vm, 0, v1.geq(v2));
         return false;
     }
 }
