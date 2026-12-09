@@ -96,7 +96,13 @@ public class Machine {
     public Machine call(Module module, String routineName) throws InvalidInstruction, TypeUnmatchedException, ValueUnavailableException, UndefinedException, OverdefinedException {
         assert module != null;
         assert routineName != null;
-        Routine routine = module.getRoutine(routineName).validate();
+        return this.call(module, routineName, module.getRoutine(routineName));
+    }
+
+    public Machine call(Module module, String routineName, Routine routine) throws InvalidInstruction, TypeUnmatchedException, ValueUnavailableException, UndefinedException, OverdefinedException {
+        assert module != null;
+        assert routine != null;
+        routine.validate();
         Scope<String, Register> currentScope = this.currentScope;
         int next = this.pc;
         this.currentScope = new Scope<String, Register>(routineName);

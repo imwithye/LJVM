@@ -16,6 +16,8 @@ public class Routine implements Serializable {
     // Set once every instruction has passed validate(); reset when the
     // instruction list changes. Not serialized: loaded code is revalidated.
     private transient boolean validated;
+    // Array form of the instructions, built on validation for the machine.
+    private transient Instruction[] compiled;
 
     public Routine(ArrayList<Instruction> instructions) {
         if (instructions == null) {
@@ -52,6 +54,7 @@ public class Routine implements Serializable {
             for (Instruction instruction : this.instructions) {
                 instruction.validate();
             }
+            this.compiled = this.instructions.toArray(new Instruction[0]);
             this.validated = true;
         }
         return this;
@@ -74,6 +77,9 @@ public class Routine implements Serializable {
     }
 
     public Instruction[] getInstructions() {
+        if (this.validated) {
+            return this.compiled;
+        }
         return this.instructions.toArray(new Instruction[0]);
     }
 
