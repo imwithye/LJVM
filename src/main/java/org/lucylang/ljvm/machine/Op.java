@@ -29,6 +29,16 @@ final class Op {
     static final int VALUEAT = 21;
     static final int SET = 22;
 
+    private static final String[] NAMES = {
+            "GENERIC", "MOV", "ADD", "SUB", "MUL", "DIV", "AND", "OR", "NOT", "EQU",
+            "LES", "GRE", "LEQ", "GEQ", "PUSH", "POP", "PEEK", "RET", "GOTO", "BEQ",
+            "BNE", "VALUEAT", "SET"
+    };
+
+    static String name(int op) {
+        return op >= 0 && op < NAMES.length ? NAMES[op] : "OP" + op;
+    }
+
     private Op() {
     }
 }

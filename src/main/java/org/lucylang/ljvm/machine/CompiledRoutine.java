@@ -7,7 +7,11 @@ import org.lucylang.ljvm.machine.instruction.ValueOperand;
 import org.lucylang.ljvm.value.NumberValue;
 import org.lucylang.ljvm.value.Value;
 
+import org.lucylang.ljvm.machine.instruction.Type;
+
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.IdentityHashMap;
 
 /**
  * A routine translated for the machine's interpreter loop.
@@ -35,22 +39,102 @@ public final class CompiledRoutine {
         this.code = code;
         this.constants = constants;
         this.instructions = instructions;
-        this.length = instructions.length;
+        this.length = code.length / STRIDE;
     }
+
+    /** Run the load-time passes of {@link Optimizer}; -Dlucy.opt=false turns them off. */
+    // Not final so tests can compare optimized and unoptimized runs.
+    static boolean optimize = !"false".equals(System.getProperty("lucy.opt"));
 
     /**
      * Compiles validated instructions whose register operands are bound to
      * slots (see Routine.validate()).
      */
     public static CompiledRoutine compile(Instruction[] instructions) {
-        int[] code = new int[instructions.length * STRIDE];
+        return compile(instructions, optimize);
+    }
+
+    static CompiledRoutine compile(Instruction[] instructions, boolean optimize) {
         ArrayList<Value> constants = new ArrayList<Value>();
+        ArrayList<Optimizer.Node> nodes = new ArrayList<Optimizer.Node>();
+        int[] targets = new int[instructions.length];
+        // Jumps whose target is a register, or outside the routine, are left
+        // alone: the optimizer cannot follow them.
+        boolean followable = true;
         for (int i = 0; i < instructions.length; i++) {
             int[] encoded = encode(instructions[i], constants);
             if (encoded == null) {
                 encoded = new int[]{Op.GENERIC};
+                Type type = instructions[i].getType();
+                if (type == Type.GOTO || type == Type.BEQ || type == Type.BNE) {
+                    followable = false;
+                }
             }
-            System.arraycopy(encoded, 0, code, i * STRIDE, encoded.length);
+            int[] full = Arrays.copyOf(encoded, STRIDE);
+            targets[i] = NONE;
+            if (full[0] == Op.GOTO) {
+                targets[i] = full[1] + 1;
+                full[1] = 0;
+            } else if (full[0] == Op.BEQ || full[0] == Op.BNE) {
+                targets[i] = full[2] + 1;
+                full[2] = 0;
+            }
+            if (targets[i] != NONE && (targets[i] < 0 || targets[i] > instructions.length)) {
+                followable = false;
+            }
+            nodes.add(new Optimizer.Node(full[0], full[1], full[2], full[3], instructions[i]));
+        }
+        Optimizer.Node end = new Optimizer.Node(Optimizer.END, 0, 0, 0, null);
+        nodes.add(end);
+
+        if (!followable) {
+            // Emit exactly what was encoded, targets as given.
+            int[] code = new int[instructions.length * STRIDE];
+            for (int i = 0; i < instructions.length; i++) {
+                Optimizer.Node n = nodes.get(i);
+                code[i * STRIDE] = n.op;
+                code[i * STRIDE + 1] = n.op == Op.GOTO ? targets[i] - 1 : n.a;
+                code[i * STRIDE + 2] = n.op == Op.BEQ || n.op == Op.BNE ? targets[i] - 1 : n.b;
+                code[i * STRIDE + 3] = n.c;
+            }
+            return new CompiledRoutine(code, constants.toArray(new Value[0]), instructions);
+        }
+
+        for (int i = 0; i < instructions.length; i++) {
+            if (targets[i] != NONE) {
+                nodes.get(i).target = nodes.get(targets[i]);
+            }
+        }
+        if (optimize) {
+            Optimizer.optimize(nodes);
+        }
+        return emit(nodes, constants);
+    }
+
+    private static CompiledRoutine emit(ArrayList<Optimizer.Node> nodes, ArrayList<Value> constants) {
+        IdentityHashMap<Optimizer.Node, Integer> index = Optimizer.indices(nodes);
+        int length = nodes.size() - 1;   // without END
+        int[] code = new int[length * STRIDE];
+        Instruction[] instructions = new Instruction[length];
+        for (int i = 0; i < length; i++) {
+            Optimizer.Node n = nodes.get(i);
+            int at = i * STRIDE;
+            code[at] = n.op;
+            code[at + 1] = n.a;
+            code[at + 2] = n.b;
+            code[at + 3] = n.c;
+            if (n.target != null) {
+                int target = index.get(n.target) - 1;
+                // The jump target is the last operand of a jump.
+                if (n.op == Op.GOTO) {
+                    code[at + 1] = target;
+                } else if (n.op == Op.BEQ || n.op == Op.BNE) {
+                    code[at + 2] = target;
+                } else {
+                    code[at + 3] = target;
+                }
+            }
+            instructions[i] = n.instruction;
         }
         return new CompiledRoutine(code, constants.toArray(new Value[0]), instructions);
     }
@@ -109,7 +193,7 @@ public final class CompiledRoutine {
                 if (ins.size() != 1) return null;
                 int dst = slot(ins.getOperand(0));
                 if (dst == NONE) return null;
-                return new int[]{ins.getType() == org.lucylang.ljvm.machine.instruction.Type.POP ? Op.POP : Op.PEEK, dst};
+                return new int[]{ins.getType() == Type.POP ? Op.POP : Op.PEEK, dst};
             }
             case RET:
                 return new int[]{Op.RET};
@@ -125,7 +209,7 @@ public final class CompiledRoutine {
                 int condition = operand(ins.getOperand(0), constants);
                 int target = target(ins.getOperand(1));
                 if (condition == NONE || target == NONE) return null;
-                int op = ins.getType() == org.lucylang.ljvm.machine.instruction.Type.BEQ ? Op.BEQ : Op.BNE;
+                int op = ins.getType() == Type.BEQ ? Op.BEQ : Op.BNE;
                 return new int[]{op, condition, target};
             }
             default:
@@ -177,5 +261,66 @@ public final class CompiledRoutine {
             return ((NumberValue) operand.getValue()).intValue() - 1;
         }
         return NONE;
+    }
+
+    /**
+     * One line per instruction: opcode and operands, slots as $n, constants
+     * as their value, jump targets as instruction indices.
+     */
+    String disassemble() {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < this.length; i++) {
+            int at = i * STRIDE;
+            int op = this.code[at];
+            sb.append(i).append(": ").append(Op.name(op));
+            if (op == Op.GENERIC) {
+                sb.append(' ').append(this.instructions[i]);
+            } else {
+                for (int j = 1; j <= operandCount(op); j++) {
+                    int v = this.code[at + j];
+                    sb.append(' ');
+                    if (j == operandCount(op) && isJump(op)) {
+                        sb.append('@').append(v + 1);
+                    } else if (v >= 0) {
+                        sb.append('$').append(v);
+                    } else {
+                        sb.append(constant(this.constants[~v]));
+                    }
+                }
+            }
+            sb.append('\n');
+        }
+        return sb.toString();
+    }
+
+    private static String constant(Value value) {
+        try {
+            return value.stringValue();
+        } catch (Exception e) {
+            return String.valueOf(value);
+        }
+    }
+
+    private static boolean isJump(int op) {
+        return op == Op.GOTO || op == Op.BEQ || op == Op.BNE;
+    }
+
+    private static int operandCount(int op) {
+        switch (op) {
+            case Op.RET:
+                return 0;
+            case Op.PUSH:
+            case Op.POP:
+            case Op.PEEK:
+            case Op.GOTO:
+                return 1;
+            case Op.MOV:
+            case Op.NOT:
+            case Op.BEQ:
+            case Op.BNE:
+                return 2;
+            default:
+                return 3;
+        }
     }
 }
