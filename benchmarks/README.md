@@ -1,7 +1,8 @@
 # Benchmarks
 
-Measures the Lucy VM against equivalent C programs. Each benchmark exists twice,
-written line for line alike and using `double` arithmetic on both sides:
+Measures the Lucy VM against equivalent Python and C programs. Each benchmark
+exists three times (`lucy/`, `python/`, `c/`), written line for line alike and
+using floating-point (`double`) arithmetic throughout:
 
 | Benchmark | What it stresses |
 |---|---|
@@ -12,8 +13,8 @@ written line for line alike and using `double` arithmetic on both sides:
 | `sort` | Array reads and writes: bubble sort of a 32-element array, `n` times |
 
 The workload size `n` is read from stdin, so the C compiler cannot compute the
-result ahead of time. `run.sh` checks that the Lucy and C outputs match before
-timing anything.
+result ahead of time. `run.sh` checks that the Lucy, Python and C outputs match
+before timing anything.
 
 ## Running
 
@@ -27,7 +28,8 @@ benchmarks/docker.sh -r 3 fib loop      # a subset, 3 runs each, print only
 
 Set `DOCKER="sudo docker"` if your user cannot reach the Docker daemon.
 
-Directly on the host (needs JDK 17+ and a C compiler, `CC`, default `cc`):
+Directly on the host (needs JDK 17+, Python 3 (`PYTHON`, default `python3`) and
+a C compiler (`CC`, default `cc`)):
 
 ```sh
 benchmarks/run.sh -s
@@ -52,12 +54,17 @@ as noise.
 
 - Each program runs `-r` times as a separate process; the median wall time is reported.
 - **Lucy net** subtracts the `empty` program's time, removing JVM startup (~0.5 s).
+  **Python net** does the same for interpreter startup (~20 ms). Both run each
+  workload once per process.
 - A single C run is too short to time reliably, so each C process repeats the
   workload `C reps` times (n is read through a `volatile` and results are
   accumulated, so the repeats cannot be optimized away). **C per run** is the
   time minus C `empty`, divided by `C reps`.
 - Lucy runs each workload once, so JIT warm-up is part of its time, as it is
   for a real Lucy program.
+- Sizes changed over time: `fib` used n=23 until it became too fast to time
+  reliably and now uses n=27. Compare results only for the same `n`; each
+  report lists it.
 
 ## Notes on the language
 
@@ -72,8 +79,8 @@ All benchmark outputs are kept below 2^31 for that reason.
 
 ## Results
 
-See [`results/`](results/). Observations from the first run
-([2026-12-09-jdk21](results/2026-12-09-jdk21.md)):
+See [`results/`](results/). Observations from the first run, before any
+optimization ([2026-12-09-jdk21](results/2026-12-09-jdk21.md)):
 
 - A Lucy function call costs about 37 µs (`fib(23)` makes ~93k calls in 3.4 s),
   while a plain loop instruction costs about 100 ns. A likely cause, not yet

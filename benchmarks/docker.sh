@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Run benchmarks/run.sh inside an eclipse-temurin container with gcc, so
-# results do not depend on the host's JDK and compiler.
+# Run benchmarks/run.sh inside an eclipse-temurin container with gcc and
+# python3, so results do not depend on the host's JDK, Python and compiler.
 #
 # Usage: benchmarks/docker.sh [-j JDK] [run.sh options...]
 #
@@ -31,7 +31,7 @@ exec $DOCKER run --rm -i \
     "eclipse-temurin:$JDK" bash -c '
         set -e
         apt-get update -qq >/dev/null
-        apt-get install -y -qq gcc libc6-dev git >/dev/null 2>&1
+        apt-get install -y -qq gcc libc6-dev git python3 >/dev/null 2>&1
         git config --global --add safe.directory /src
         status=0
         benchmarks/run.sh "$@" || status=$?
