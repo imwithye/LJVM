@@ -8,7 +8,9 @@ import org.lucylang.ljvm.scope.OverdefinedException;
 import org.lucylang.ljvm.scope.Scope;
 import org.lucylang.ljvm.scope.UndefinedException;
 import org.lucylang.ljvm.type.TypeUnmatchedException;
+import org.lucylang.ljvm.value.BooleanValue;
 import org.lucylang.ljvm.value.NoneValue;
+import org.lucylang.ljvm.value.NumberValue;
 import org.lucylang.ljvm.value.Value;
 import org.lucylang.ljvm.value.ValueUnavailableException;
 
@@ -216,6 +218,16 @@ public class Machine {
     }
 
     /**
+     * A branch condition; non-booleans throw as Value.booleanValue() does.
+     */
+    private static boolean isTrue(Value value) throws ValueUnavailableException {
+        if (value instanceof BooleanValue) {
+            return ((BooleanValue) value).isTrue();
+        }
+        return value.booleanValue();
+    }
+
+    /**
      * The interpreter loop: runs compiled code until the call depth drops back
      * to stopDepth.
      *
@@ -223,6 +235,10 @@ public class Machine {
      * are kept in locals. They are written back to the fields before anything
      * that uses or changes them (calls, returns, generic instructions) and
      * reloaded after.
+     *
+     * Arithmetic, comparisons and branches have fast paths for numbers and
+     * booleans that compute directly; other operand types go through the
+     * Value methods, which also raise the type errors.
      */
     private void run(Module module, int stopDepth) throws InvalidInstruction, TypeUnmatchedException, ValueUnavailableException, UndefinedException, OverdefinedException {
         CompiledRoutine routine = this.code;
@@ -252,18 +268,38 @@ public class Machine {
                 case Op.MOV:
                     r[base + code[i + 1]] = read(r, base, k, code[i + 2]).copy();
                     break;
-                case Op.ADD:
-                    r[base + code[i + 1]] = read(r, base, k, code[i + 2]).add(read(r, base, k, code[i + 3])).copy();
+                case Op.ADD: {
+                    Value a = read(r, base, k, code[i + 2]);
+                    Value b = read(r, base, k, code[i + 3]);
+                    r[base + code[i + 1]] = a instanceof NumberValue && b instanceof NumberValue
+                            ? new NumberValue(((NumberValue) a).doubleValue() + ((NumberValue) b).doubleValue())
+                            : a.add(b).copy();
                     break;
-                case Op.SUB:
-                    r[base + code[i + 1]] = read(r, base, k, code[i + 2]).sub(read(r, base, k, code[i + 3])).copy();
+                }
+                case Op.SUB: {
+                    Value a = read(r, base, k, code[i + 2]);
+                    Value b = read(r, base, k, code[i + 3]);
+                    r[base + code[i + 1]] = a instanceof NumberValue && b instanceof NumberValue
+                            ? new NumberValue(((NumberValue) a).doubleValue() - ((NumberValue) b).doubleValue())
+                            : a.sub(b).copy();
                     break;
-                case Op.MUL:
-                    r[base + code[i + 1]] = read(r, base, k, code[i + 2]).mul(read(r, base, k, code[i + 3])).copy();
+                }
+                case Op.MUL: {
+                    Value a = read(r, base, k, code[i + 2]);
+                    Value b = read(r, base, k, code[i + 3]);
+                    r[base + code[i + 1]] = a instanceof NumberValue && b instanceof NumberValue
+                            ? new NumberValue(((NumberValue) a).doubleValue() * ((NumberValue) b).doubleValue())
+                            : a.mul(b).copy();
                     break;
-                case Op.DIV:
-                    r[base + code[i + 1]] = read(r, base, k, code[i + 2]).div(read(r, base, k, code[i + 3])).copy();
+                }
+                case Op.DIV: {
+                    Value a = read(r, base, k, code[i + 2]);
+                    Value b = read(r, base, k, code[i + 3]);
+                    r[base + code[i + 1]] = a instanceof NumberValue && b instanceof NumberValue
+                            ? new NumberValue(((NumberValue) a).doubleValue() / ((NumberValue) b).doubleValue())
+                            : a.div(b).copy();
                     break;
+                }
                 case Op.AND:
                     r[base + code[i + 1]] = read(r, base, k, code[i + 2]).and(read(r, base, k, code[i + 3])).copy();
                     break;
@@ -273,21 +309,46 @@ public class Machine {
                 case Op.NOT:
                     r[base + code[i + 1]] = read(r, base, k, code[i + 2]).not().copy();
                     break;
-                case Op.EQU:
-                    r[base + code[i + 1]] = read(r, base, k, code[i + 2]).equ(read(r, base, k, code[i + 3])).copy();
+                case Op.EQU: {
+                    Value a = read(r, base, k, code[i + 2]);
+                    Value b = read(r, base, k, code[i + 3]);
+                    r[base + code[i + 1]] = a instanceof NumberValue && b instanceof NumberValue
+                            ? BooleanValue.valueOf(NumberValue.equal(((NumberValue) a).doubleValue(), ((NumberValue) b).doubleValue()))
+                            : a.equ(b).copy();
                     break;
-                case Op.LES:
-                    r[base + code[i + 1]] = read(r, base, k, code[i + 2]).les(read(r, base, k, code[i + 3])).copy();
+                }
+                case Op.LES: {
+                    Value a = read(r, base, k, code[i + 2]);
+                    Value b = read(r, base, k, code[i + 3]);
+                    r[base + code[i + 1]] = a instanceof NumberValue && b instanceof NumberValue
+                            ? BooleanValue.valueOf(NumberValue.less(((NumberValue) a).doubleValue(), ((NumberValue) b).doubleValue()))
+                            : a.les(b).copy();
                     break;
-                case Op.GRE:
-                    r[base + code[i + 1]] = read(r, base, k, code[i + 2]).gre(read(r, base, k, code[i + 3])).copy();
+                }
+                case Op.GRE: {
+                    Value a = read(r, base, k, code[i + 2]);
+                    Value b = read(r, base, k, code[i + 3]);
+                    r[base + code[i + 1]] = a instanceof NumberValue && b instanceof NumberValue
+                            ? BooleanValue.valueOf(NumberValue.greater(((NumberValue) a).doubleValue(), ((NumberValue) b).doubleValue()))
+                            : a.gre(b).copy();
                     break;
-                case Op.LEQ:
-                    r[base + code[i + 1]] = read(r, base, k, code[i + 2]).leq(read(r, base, k, code[i + 3])).copy();
+                }
+                case Op.LEQ: {
+                    Value a = read(r, base, k, code[i + 2]);
+                    Value b = read(r, base, k, code[i + 3]);
+                    r[base + code[i + 1]] = a instanceof NumberValue && b instanceof NumberValue
+                            ? BooleanValue.valueOf(NumberValue.lessOrEqual(((NumberValue) a).doubleValue(), ((NumberValue) b).doubleValue()))
+                            : a.leq(b).copy();
                     break;
-                case Op.GEQ:
-                    r[base + code[i + 1]] = read(r, base, k, code[i + 2]).geq(read(r, base, k, code[i + 3])).copy();
+                }
+                case Op.GEQ: {
+                    Value a = read(r, base, k, code[i + 2]);
+                    Value b = read(r, base, k, code[i + 3]);
+                    r[base + code[i + 1]] = a instanceof NumberValue && b instanceof NumberValue
+                            ? BooleanValue.valueOf(NumberValue.greaterOrEqual(((NumberValue) a).doubleValue(), ((NumberValue) b).doubleValue()))
+                            : a.geq(b).copy();
                     break;
+                }
                 case Op.VALUEAT:
                     r[base + code[i + 1]] = read(r, base, k, code[i + 2]).valueAt(read(r, base, k, code[i + 3])).copy();
                     break;
@@ -309,12 +370,12 @@ public class Machine {
                     pc = code[i + 1];
                     break;
                 case Op.BEQ:
-                    if (read(r, base, k, code[i + 1]).booleanValue()) {
+                    if (isTrue(read(r, base, k, code[i + 1]))) {
                         pc = code[i + 2];
                     }
                     break;
                 case Op.BNE:
-                    if (!read(r, base, k, code[i + 1]).booleanValue()) {
+                    if (!isTrue(read(r, base, k, code[i + 1]))) {
                         pc = code[i + 2];
                     }
                     break;

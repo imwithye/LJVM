@@ -7,7 +7,22 @@ import org.lucylang.ljvm.type.TypeUnmatchedException;
 
 public class BooleanValue extends Value {
     private BooleanType type;
-    private Boolean value;
+    private final Boolean value;
+
+    /** Shared instances; booleans are immutable. */
+    public static final BooleanValue TRUE = new BooleanValue(true);
+    public static final BooleanValue FALSE = new BooleanValue(false);
+
+    public static BooleanValue valueOf(boolean value) {
+        return value ? TRUE : FALSE;
+    }
+
+    /**
+     * @return the value without boxing
+     */
+    public boolean isTrue() {
+        return this.value;
+    }
 
     public BooleanValue() {
         this(false);

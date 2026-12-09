@@ -6,7 +6,7 @@ import org.lucylang.ljvm.type.TypeUnmatchedException;
 
 public class NumberValue extends Value {
     private NumberType type;
-    private Double value;
+    private final double value;
 
     public NumberValue() {
         this(0);
@@ -18,8 +18,43 @@ public class NumberValue extends Value {
     }
 
     public NumberValue(Double value) {
+        this(value.doubleValue());
+    }
+
+    public NumberValue(double value) {
         this.type = NumberType.INSTANCE;
         this.value = value;
+    }
+
+    /**
+     * @return the number without boxing
+     */
+    public double doubleValue() {
+        return this.value;
+    }
+
+    // Comparison semantics shared by the methods below and the machine's
+    // fast paths. They first compare the values truncated to int, then the
+    // doubles (Double.compare / Double.equals), as Lucy always has.
+
+    public static boolean equal(double x, double y) {
+        return (int) x == (int) y || Double.doubleToLongBits(x) == Double.doubleToLongBits(y);
+    }
+
+    public static boolean less(double x, double y) {
+        return (int) x < (int) y || Double.compare(x, y) < 0;
+    }
+
+    public static boolean greater(double x, double y) {
+        return (int) x > (int) y || Double.compare(x, y) > 0;
+    }
+
+    public static boolean lessOrEqual(double x, double y) {
+        return (int) x <= (int) y || Double.compare(x, y) <= 0;
+    }
+
+    public static boolean greaterOrEqual(double x, double y) {
+        return (int) x >= (int) y || Double.compare(x, y) >= 0;
     }
 
     @Override
@@ -29,7 +64,7 @@ public class NumberValue extends Value {
 
     @Override
     public Integer intValue() {
-        return this.value.intValue();
+        return (int) this.value;
     }
 
     @Override
@@ -39,10 +74,10 @@ public class NumberValue extends Value {
 
     @Override
     public String stringValue() {
-        if (this.value.equals(Double.valueOf(this.value.intValue()))) {
-            return Integer.toString(this.value.intValue());
+        if (Double.doubleToLongBits(this.value) == Double.doubleToLongBits((int) this.value)) {
+            return Integer.toString((int) this.value);
         } else {
-            return this.value.toString();
+            return Double.toString(this.value);
         }
     }
 
@@ -56,7 +91,7 @@ public class NumberValue extends Value {
         if (!this.isSameType(value)) {
             throw new TypeUnmatchedException(this.getType(), value.getType());
         }
-        return new NumberValue(this.value + ((NumberValue) value).floatValue());
+        return new NumberValue(this.value + ((NumberValue) value).value);
     }
 
     @Override
@@ -64,7 +99,7 @@ public class NumberValue extends Value {
         if (!this.isSameType(value)) {
             throw new TypeUnmatchedException(this.getType(), value.getType());
         }
-        return new NumberValue(this.value - ((NumberValue) value).floatValue());
+        return new NumberValue(this.value - ((NumberValue) value).value);
     }
 
     @Override
@@ -72,7 +107,7 @@ public class NumberValue extends Value {
         if (!this.isSameType(value)) {
             throw new TypeUnmatchedException(this.getType(), value.getType());
         }
-        return new NumberValue(this.value * ((NumberValue) value).floatValue());
+        return new NumberValue(this.value * ((NumberValue) value).value);
     }
 
     @Override
@@ -80,7 +115,7 @@ public class NumberValue extends Value {
         if (!this.isSameType(value)) {
             throw new TypeUnmatchedException(this.getType(), value.getType());
         }
-        return new NumberValue(this.value / ((NumberValue) value).floatValue());
+        return new NumberValue(this.value / ((NumberValue) value).value);
     }
 
     @Override
@@ -104,7 +139,7 @@ public class NumberValue extends Value {
             return new BooleanValue(false);
         }
         NumberValue numberValue = (NumberValue) value;
-        return new BooleanValue(this.intValue().equals(numberValue.intValue()) || this.floatValue().equals(numberValue.floatValue()));
+        return BooleanValue.valueOf(equal(this.value, numberValue.value));
     }
 
     @Override
@@ -113,7 +148,7 @@ public class NumberValue extends Value {
             throw new TypeUnmatchedException(this.getType(), value.getType());
         }
         NumberValue numberValue = (NumberValue) value;
-        return new BooleanValue(this.intValue().compareTo(numberValue.intValue()) < 0 || this.floatValue().compareTo(numberValue.floatValue()) < 0);
+        return BooleanValue.valueOf(less(this.value, numberValue.value));
     }
 
     @Override
@@ -122,7 +157,7 @@ public class NumberValue extends Value {
             throw new TypeUnmatchedException(this.getType(), value.getType());
         }
         NumberValue numberValue = (NumberValue) value;
-        return new BooleanValue(this.intValue().compareTo(numberValue.intValue()) > 0 || this.floatValue().compareTo(numberValue.floatValue()) > 0);
+        return BooleanValue.valueOf(greater(this.value, numberValue.value));
     }
 
     @Override
@@ -131,7 +166,7 @@ public class NumberValue extends Value {
             throw new TypeUnmatchedException(this.getType(), value.getType());
         }
         NumberValue numberValue = (NumberValue) value;
-        return new BooleanValue(this.intValue().compareTo(numberValue.intValue()) <= 0 || this.floatValue().compareTo(numberValue.floatValue()) <= 0);
+        return BooleanValue.valueOf(lessOrEqual(this.value, numberValue.value));
     }
 
     @Override
@@ -140,7 +175,7 @@ public class NumberValue extends Value {
             throw new TypeUnmatchedException(this.getType(), value.getType());
         }
         NumberValue numberValue = (NumberValue) value;
-        return new BooleanValue(this.intValue().compareTo(numberValue.intValue()) >= 0 || this.floatValue().compareTo(numberValue.floatValue()) >= 0);
+        return BooleanValue.valueOf(greaterOrEqual(this.value, numberValue.value));
     }
 
     @Override

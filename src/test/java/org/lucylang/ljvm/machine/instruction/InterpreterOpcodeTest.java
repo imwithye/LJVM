@@ -239,6 +239,54 @@ public class InterpreterOpcodeTest extends InstructionTest {
         }));
     }
 
+    // The comparison and printing formulas as NumberValue implemented them
+    // before the fast paths, kept here as the reference.
+    private static boolean originalCompare(String op, Double x, Double y) {
+        Integer ix = x.intValue(), iy = y.intValue();
+        switch (op) {
+            case "equ": return ix.equals(iy) || x.equals(y);
+            case "les": return ix.compareTo(iy) < 0 || x.compareTo(y) < 0;
+            case "gre": return ix.compareTo(iy) > 0 || x.compareTo(y) > 0;
+            case "leq": return ix.compareTo(iy) <= 0 || x.compareTo(y) <= 0;
+            case "geq": return ix.compareTo(iy) >= 0 || x.compareTo(y) >= 0;
+            default: throw new IllegalArgumentException(op);
+        }
+    }
+
+    private static String originalString(Double x) {
+        return x.equals(Double.valueOf(x.intValue())) ? Integer.toString(x.intValue()) : x.toString();
+    }
+
+    public void testNumberFastPathsKeepOriginalSemantics() throws Exception {
+        double[] values = {0.0, -0.0, 1.2, 1.7, -2.5, 3, 1e10, -1e10, Double.NaN,
+                Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY};
+        String[] ops = {"equ", "les", "gre", "leq", "geq"};
+        for (double x : values) {
+            assertEquals("string of " + x, originalString(x), new NumberValue(x).stringValue());
+            for (double y : values) {
+                for (String op : ops) {
+                    Value expected = new BooleanValue(originalCompare(op, x, y));
+                    // Value method and compiled fast path must both agree.
+                    Value method = op.equals("equ") ? new NumberValue(x).equ(new NumberValue(y))
+                            : op.equals("les") ? new NumberValue(x).les(new NumberValue(y))
+                            : op.equals("gre") ? new NumberValue(x).gre(new NumberValue(y))
+                            : op.equals("leq") ? new NumberValue(x).leq(new NumberValue(y))
+                            : new NumberValue(x).geq(new NumberValue(y));
+                    String what = op + "(" + x + ", " + y + ")";
+                    assertEquals(what + " method", expected, method);
+                    assertBinary(expected, op, new NumberValue(x), new NumberValue(y));
+                }
+                Value sum = execMain(new Instruction[]{
+                        new AddInstruction(r("out"), n(x), n(y)),
+                        new PushInstruction(r("out")),
+                        new RetInstruction()
+                });
+                assertEquals("add(" + x + ", " + y + ")",
+                        Double.doubleToLongBits(x + y), Double.doubleToLongBits(((NumberValue) sum).doubleValue()));
+            }
+        }
+    }
+
     @SuppressWarnings("unchecked")
     private static Operand<Value> asValueOperand(Operand operand) {
         return (Operand<Value>) operand;
