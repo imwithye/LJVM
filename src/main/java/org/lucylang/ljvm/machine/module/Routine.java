@@ -10,7 +10,12 @@ import java.util.ArrayList;
 import java.util.Arrays;
 
 public class Routine implements Serializable {
+    private static final long serialVersionUID = 1L;
+
     protected ArrayList<Instruction> instructions;
+    // Set once every instruction has passed validate(); reset when the
+    // instruction list changes. Not serialized: loaded code is revalidated.
+    private transient boolean validated;
 
     public Routine(ArrayList<Instruction> instructions) {
         if (instructions == null) {
@@ -34,6 +39,21 @@ public class Routine implements Serializable {
 
     public Routine addInstruction(Instruction instruction) {
         this.instructions.add(instruction);
+        this.validated = false;
+        return this;
+    }
+
+    /**
+     * Validates every instruction once, so the machine can execute them
+     * without checking operands on each step.
+     */
+    public Routine validate() throws InvalidInstruction {
+        if (!this.validated) {
+            for (Instruction instruction : this.instructions) {
+                instruction.validate();
+            }
+            this.validated = true;
+        }
         return this;
     }
 
@@ -46,6 +66,7 @@ public class Routine implements Serializable {
                 if(!call.getRef(0).contains("::") && !call.getRef(0).equals("main")) {
                     instructions.remove(i);
                     instructions.add(i, new CallInstruction(new RefOperand(moduleName + "::" + call.getRef(0))));
+                    this.validated = false;
                 }
             }
         }
@@ -57,6 +78,8 @@ public class Routine implements Serializable {
     }
 
     public ArrayList<Instruction> getInstructionsList() {
+        // The caller may modify the list, so it must be validated again.
+        this.validated = false;
         return this.instructions;
     }
 }

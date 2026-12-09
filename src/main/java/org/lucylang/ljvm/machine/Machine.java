@@ -79,7 +79,8 @@ public class Machine {
         this.pc = pos;
         while (this.pc < instructions.length) {
             Instruction i = instructions[this.pc];
-            if (!i.execute(this, module)) {
+            // Operands were checked by Routine.validate() before the call.
+            if (!i.executeValid(this, module)) {
                 this.pc++;
             } else {
                 hasReturn = true;
@@ -95,7 +96,7 @@ public class Machine {
     public Machine call(Module module, String routineName) throws InvalidInstruction, TypeUnmatchedException, ValueUnavailableException, UndefinedException, OverdefinedException {
         assert module != null;
         assert routineName != null;
-        Routine routine = module.getRoutine(routineName);
+        Routine routine = module.getRoutine(routineName).validate();
         Scope<String, Register> currentScope = this.currentScope;
         int next = this.pc;
         this.currentScope = new Scope<String, Register>(routineName);
