@@ -170,9 +170,6 @@ public class ArrayValue extends Value {
     public Value copy() {
         ArrayValue arrayValue = new ArrayValue(this.values.length);
         for (int i = 0; i < values.length; i++) {
-            if(this.values[i] == null) {
-                System.out.println(i);
-            }
             arrayValue.values[i] = this.values[i].copy();
         }
         return arrayValue;

@@ -12,7 +12,7 @@ func factorial(n) {
 }
 
 func main() {
-    result = 0
+    result = 1
     n = 50
     while n > 0 {
         result = result + 1 / factorial(n)

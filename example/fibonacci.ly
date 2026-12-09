@@ -14,6 +14,6 @@ func main() {
     text = "input a number: "
     std::print(text)
     n = std::number(std::input())
-    text = "The fibonacci number of " + std::string(n) + " is " + std::string(fibonacci(10))
+    text = "The fibonacci number of " + std::string(n) + " is " + std::string(fibonacci(n))
     std::print(text)
 }
