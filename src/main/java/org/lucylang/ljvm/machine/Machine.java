@@ -261,6 +261,21 @@ public class Machine {
         }
     }
 
+    /** Copies the top of the operand stack into absolute slot s. */
+    private void take(Value[] r, byte[] t, double[] d, int s) {
+        ValueStack stack = this.memoryStack;
+        byte g = stack.topTag();
+        if (g == Tag.NUM) {
+            d[s] = stack.topNumber();
+            t[s] = Tag.NUM;
+        } else if (g == Tag.TRUE || g == Tag.FALSE) {
+            t[s] = g;
+        } else {
+            r[s] = stack.topValue().copy();
+            t[s] = Tag.REF;
+        }
+    }
+
     /** A branch condition operand. */
     private static boolean condition(Value[] r, byte[] t, double[] d, int base, Value[] k, byte[] kt, int operand) throws ValueUnavailableException {
         byte g = tag(t, base, kt, operand);
@@ -479,15 +494,24 @@ public class Machine {
                     }
                     break;
                 }
-                case Op.PUSH:
-                    this.memoryStack.push(value(r, t, d, base, k, code[i + 1]).copy());
+                case Op.PUSH: {
+                    int a = code[i + 1];
+                    byte g = tag(t, base, kt, a);
+                    if (g == Tag.NUM) {
+                        this.memoryStack.pushNumber(num(d, base, kd, a));
+                    } else if (g == Tag.TRUE || g == Tag.FALSE) {
+                        this.memoryStack.pushTag(g);
+                    } else {
+                        this.memoryStack.push(value(r, t, d, base, k, a).copy());
+                    }
                     break;
+                }
                 case Op.POP:
-                    put(r, t, d, base + code[i + 1], this.memoryStack.peek().copy());
-                    this.memoryStack.pop();
+                    this.take(r, t, d, base + code[i + 1]);
+                    this.memoryStack.drop();
                     break;
                 case Op.PEEK:
-                    put(r, t, d, base + code[i + 1], this.memoryStack.peek().copy());
+                    this.take(r, t, d, base + code[i + 1]);
                     break;
                 case Op.GOTO:
                     pc = code[i + 1];
