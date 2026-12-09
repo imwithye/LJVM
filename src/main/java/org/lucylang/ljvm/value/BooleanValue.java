@@ -145,6 +145,8 @@ public class BooleanValue extends Value {
 
     @Override
     public Value copy() {
-        return new BooleanValue(this.booleanValue());
+        // Immutable: sharing the instance is safe and avoids an allocation
+        // on every register assignment and stack push.
+        return this;
     }
 }

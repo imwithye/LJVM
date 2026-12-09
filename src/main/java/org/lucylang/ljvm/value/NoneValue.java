@@ -120,6 +120,8 @@ public class NoneValue extends Value {
 
     @Override
     public Value copy() {
-        return new NoneValue();
+        // Immutable: sharing the instance is safe and avoids an allocation
+        // on every register assignment and stack push.
+        return this;
     }
 }
