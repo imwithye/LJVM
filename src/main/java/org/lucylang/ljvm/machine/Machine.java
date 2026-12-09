@@ -20,6 +20,8 @@ public class Machine {
     protected Scope<String, Register> currentScope;
     protected Scope<String, Module> imports;
     protected Stack<Value> memoryStack;
+    // Registers of the running routine, indexed by RefOperand slot.
+    protected Register[] frame;
 
     public Machine() {
         this.reset();
@@ -28,6 +30,7 @@ public class Machine {
     public Machine reset() {
         this.pc = 0;
         this.currentScope = null;
+        this.frame = null;
         this.imports = new Scope<String, Module>();
         this.memoryStack = new Stack<Value>();
         return this;
@@ -38,8 +41,28 @@ public class Machine {
         return this;
     }
 
+    public boolean hasFrame() {
+        return this.frame != null;
+    }
+
+    /**
+     * Returns the register in the given slot of the current frame, creating
+     * it on first use.
+     */
+    public Register getRegister(int slot) {
+        Register r = this.frame[slot];
+        if (r == null) {
+            r = new Register(new NoneValue());
+            this.frame[slot] = r;
+        }
+        return r;
+    }
+
     public Register getRegister(String ref) {
         assert ref != null;
+        if (this.currentScope == null) {
+            this.currentScope = new Scope<String, Register>();
+        }
         // Registers are created on first use. Look up without throwing:
         // building an exception per new register made every call expensive.
         Register r = this.currentScope.get(ref);
@@ -104,11 +127,16 @@ public class Machine {
         assert routine != null;
         routine.validate();
         Scope<String, Register> currentScope = this.currentScope;
+        Register[] frame = this.frame;
         int next = this.pc;
-        this.currentScope = new Scope<String, Register>(routineName);
+        // Registers live in the frame; a name scope is only created if
+        // something looks a register up by name.
+        this.currentScope = null;
+        this.frame = new Register[routine.getFrameSize()];
         this.execute(routine.getInstructions(), 0, module);
         this.pc = next;
         this.currentScope = currentScope;
+        this.frame = frame;
         return this;
     }
 

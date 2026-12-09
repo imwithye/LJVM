@@ -3,11 +3,13 @@ package org.lucylang.ljvm.machine.module;
 import org.lucylang.ljvm.machine.instruction.CallInstruction;
 import org.lucylang.ljvm.machine.instruction.Instruction;
 import org.lucylang.ljvm.machine.instruction.InvalidInstruction;
+import org.lucylang.ljvm.machine.instruction.Operand;
 import org.lucylang.ljvm.machine.instruction.RefOperand;
 
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 
 public class Routine implements Serializable {
     private static final long serialVersionUID = 1L;
@@ -18,6 +20,8 @@ public class Routine implements Serializable {
     private transient boolean validated;
     // Array form of the instructions, built on validation for the machine.
     private transient Instruction[] compiled;
+    // Number of distinct registers, i.e. the frame size of one call.
+    private transient int frameSize;
 
     public Routine(ArrayList<Instruction> instructions) {
         if (instructions == null) {
@@ -55,6 +59,7 @@ public class Routine implements Serializable {
                 instruction.validate();
             }
             this.compiled = this.instructions.toArray(new Instruction[0]);
+            this.frameSize = this.assignSlots();
             this.validated = true;
         }
         return this;
@@ -74,6 +79,41 @@ public class Routine implements Serializable {
             }
         }
         return this;
+    }
+
+    /**
+     * Gives every register name used by this routine an index into the call
+     * frame, so the machine can use an array instead of a name lookup.
+     *
+     * @return the number of registers
+     */
+    private int assignSlots() {
+        HashMap<String, Integer> slots = new HashMap<String, Integer>();
+        for (Instruction instruction : this.instructions) {
+            if (instruction instanceof CallInstruction) {
+                continue;   // its operand names a routine, not a register
+            }
+            for (int i = 0; i < instruction.size(); i++) {
+                Operand operand = instruction.getOperand(i);
+                if (operand instanceof RefOperand) {
+                    RefOperand ref = (RefOperand) operand;
+                    Integer slot = slots.get(ref.getValue());
+                    if (slot == null) {
+                        slot = slots.size();
+                        slots.put(ref.getValue(), slot);
+                    }
+                    ref.bindSlot(this, slot);
+                }
+            }
+        }
+        return slots.size();
+    }
+
+    /**
+     * @return the number of register slots a call needs; valid after validate()
+     */
+    public int getFrameSize() {
+        return this.frameSize;
     }
 
     public Instruction[] getInstructions() {
