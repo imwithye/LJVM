@@ -1,7 +1,6 @@
 package org.lucylang.ljvm.machine.instruction;
 
 import org.lucylang.ljvm.machine.Machine;
-import org.lucylang.ljvm.machine.Register;
 import org.lucylang.ljvm.machine.module.Module;
 import org.lucylang.ljvm.scope.OverdefinedException;
 import org.lucylang.ljvm.scope.UndefinedException;
@@ -27,8 +26,8 @@ public class SetInstruction extends Instruction {
     public boolean executeValid(Machine vm, Module module) throws InvalidInstruction, TypeUnmatchedException, ValueUnavailableException, UndefinedException, OverdefinedException {
         Value v1 = this.getValue(vm, 1);
         Value v2 = this.getValue(vm, 2);
-        Register result = this.getRegister(vm, 0);
-        result.getValue().set(v1, v2);
+        // Modifies the array held in the register in place.
+        this.getValue(vm, 0).set(v1, v2);
         return false;
     }
 }

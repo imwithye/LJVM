@@ -1,7 +1,6 @@
 package org.lucylang.ljvm.machine.instruction;
 
 import org.lucylang.ljvm.machine.Machine;
-import org.lucylang.ljvm.machine.Register;
 import org.lucylang.ljvm.machine.module.Module;
 import org.lucylang.ljvm.scope.OverdefinedException;
 import org.lucylang.ljvm.scope.UndefinedException;
@@ -28,8 +27,7 @@ public class GetInstruction extends Instruction {
 
     @Override
     public boolean executeValid(Machine vm, Module module) throws InvalidInstruction, TypeUnmatchedException, ValueUnavailableException, UndefinedException, OverdefinedException {
-        Register r = this.getRegister(vm, 0);
-        r.assignValue(new StringValue(STDIN.next()));
+        this.setValue(vm, 0, new StringValue(STDIN.next()));
         return false;
     }
 }

@@ -13,14 +13,21 @@ import org.lucylang.ljvm.value.NoneValue;
 import org.lucylang.ljvm.value.Value;
 import org.lucylang.ljvm.value.ValueUnavailableException;
 
+import java.util.Arrays;
+
 
 public class Machine {
     protected int pc;
     protected Scope<String, Register> currentScope;
     protected Scope<String, Module> imports;
     protected ValueStack memoryStack;
-    // Registers of the running routine, indexed by RefOperand slot.
-    protected Register[] frame;
+    // Registers of all active calls in one array. The running call owns
+    // registers[base, top); a RefOperand slot is an offset from base. Empty
+    // slots are null and read as None.
+    protected Value[] registers;
+    protected int base;
+    protected int top;
+    protected int depth;
 
     public Machine() {
         this.reset();
@@ -29,7 +36,10 @@ public class Machine {
     public Machine reset() {
         this.pc = 0;
         this.currentScope = null;
-        this.frame = null;
+        this.registers = new Value[256];
+        this.base = 0;
+        this.top = 0;
+        this.depth = 0;
         this.imports = new Scope<String, Module>();
         this.memoryStack = new ValueStack();
         return this;
@@ -41,20 +51,23 @@ public class Machine {
     }
 
     public boolean hasFrame() {
-        return this.frame != null;
+        return this.depth > 0;
     }
 
     /**
-     * Returns the register in the given slot of the current frame, creating
-     * it on first use.
+     * Reads the register in the given slot of the running call.
      */
-    public Register getRegister(int slot) {
-        Register r = this.frame[slot];
-        if (r == null) {
-            r = new Register(new NoneValue());
-            this.frame[slot] = r;
-        }
-        return r;
+    public Value load(int slot) {
+        Value value = this.registers[this.base + slot];
+        return value == null ? NoneValue.NONE : value;
+    }
+
+    /**
+     * Writes the register in the given slot of the running call. Values are
+     * copied on assignment, so arrays keep value semantics.
+     */
+    public void store(int slot, Value value) {
+        this.registers[this.base + slot] = value.copy();
     }
 
     public Register getRegister(String ref) {
@@ -110,7 +123,7 @@ public class Machine {
             }
         }
         if (!hasReturn) {
-            this.pushValue(new NoneValue());
+            this.pushValue(NoneValue.NONE);
         }
         return this;
     }
@@ -126,16 +139,30 @@ public class Machine {
         assert routine != null;
         routine.validate();
         Scope<String, Register> currentScope = this.currentScope;
-        Register[] frame = this.frame;
+        int savedBase = this.base;
+        int savedTop = this.top;
         int next = this.pc;
-        // Registers live in the frame; a name scope is only created if
-        // something looks a register up by name.
+        // The new call's registers start at the current top. Its slots are
+        // null (cleared when the previous user returned), so nothing is
+        // allocated per call. A name scope is only created if something
+        // looks a register up by name.
         this.currentScope = null;
-        this.frame = new Register[routine.getFrameSize()];
-        this.execute(routine.getInstructions(), 0, module);
-        this.pc = next;
-        this.currentScope = currentScope;
-        this.frame = frame;
+        this.base = this.top;
+        this.top = this.base + routine.getFrameSize();
+        if (this.top > this.registers.length) {
+            this.registers = Arrays.copyOf(this.registers, Math.max(this.top, this.registers.length * 2));
+        }
+        this.depth++;
+        try {
+            this.execute(routine.getInstructions(), 0, module);
+        } finally {
+            Arrays.fill(this.registers, this.base, this.top, null);
+            this.depth--;
+            this.base = savedBase;
+            this.top = savedTop;
+            this.pc = next;
+            this.currentScope = currentScope;
+        }
         return this;
     }
 

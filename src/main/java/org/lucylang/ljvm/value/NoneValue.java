@@ -6,6 +6,9 @@ import org.lucylang.ljvm.type.Type;
 import org.lucylang.ljvm.type.TypeUnmatchedException;
 
 public class NoneValue extends Value {
+    /** Shared instance; None carries no state. */
+    public static final NoneValue NONE = new NoneValue();
+
     private NoneType noneType;
 
     public NoneValue() {
