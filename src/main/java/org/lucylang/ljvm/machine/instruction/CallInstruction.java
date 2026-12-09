@@ -31,7 +31,9 @@ public class CallInstruction extends Instruction {
             this.target = module.getRoutine(routineName);
             this.resolvedIn = module;
         }
-        vm.call(module, routineName, this.target);
+        // Switches the machine to the callee; the interpreter loop continues
+        // there and comes back here on return. No Java recursion.
+        vm.enter(this.target, routineName);
         return false;
     }
 }
